@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json.schemastore.org/nest-cli",
+  "collection": "@nestjs/schematics",
+  "sourceRoot": "apps/lightway-cameroon-back/src",
+  "compilerOptions": {
+    "deleteOutDir": true,
+    "builder": "rspack",
+    "tsConfigPath": "apps/lightway-cameroon-back/tsconfig.app.json"
+  },
+  "monorepo": true,
+  "root": "apps/lightway-cameroon-back",
+  "projects": {
+    "api-gateway": {
+      "type": "application",
+      "root": "apps/api-gateway",
+      "entryFile": "main",
+      "sourceRoot": "apps/api-gateway/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/api-gateway/tsconfig.app.json"
+      }
+    },
+    "auth": {
+      "type": "application",
+      "root": "apps/auth",
+      "entryFile": "main",
+      "sourceRoot": "apps/auth/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/auth/tsconfig.app.json"
+      }
+    },
+    "discovery": {
+      "type": "application",
+      "root": "apps/discovery",
+      "entryFile": "main",
+      "sourceRoot": "apps/discovery/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/discovery/tsconfig.app.json"
+      }
+    },
+    "lightway-cameroon-back": {
+      "type": "application",
+      "root": "apps/lightway-cameroon-back",
+      "entryFile": "main",
+      "sourceRoot": "apps/lightway-cameroon-back/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/lightway-cameroon-back/tsconfig.app.json"
+      }
+    }
+  }
+}
