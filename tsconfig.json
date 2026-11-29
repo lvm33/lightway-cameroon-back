@@ -38,6 +38,9 @@
       "path": "./apps/discovery/tsconfig.app.json"
     },
     {
+      "path": "./apps/identite-service/tsconfig.app.json"
+    },
+    {
       "path": "./tsconfig.spec.json"
     }
   ]

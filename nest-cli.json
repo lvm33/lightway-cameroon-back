@@ -37,6 +37,15 @@
         "tsConfigPath": "apps/discovery/tsconfig.app.json"
       }
     },
+    "identite-service": {
+      "type": "application",
+      "root": "apps/identite-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/identite-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/identite-service/tsconfig.app.json"
+      }
+    },
     "lightway-cameroon-back": {
       "type": "application",
       "root": "apps/lightway-cameroon-back",
