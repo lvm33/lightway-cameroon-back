@@ -1,0 +1,726 @@
+openapi: 3.1.0
+
+info:
+  title: LightWay Cameroon – API d'authentification
+  version: 1.0.0
+  summary: Contrat de l'API du module d'authentification du microservice « Identité et accès ».
+  description: |
+    Contrat de référence partagé entre le backend (Nest.js) et les clients
+    (application mobile React Native / Expo et plateforme web React / Vite).
+    Source : cahier de conception du module d'authentification, sections 2.2.3, 6.1.4 et 6.2.
+
+    **Conventions**
+    - Corps JSON en camelCase.
+    - Identifiant de connexion : adresse e-mail ou numéro de téléphone au format E.164 (+237…).
+    - Toutes les erreurs suivent le format « Problem Details » (RFC 9457), type de média
+      `application/problem+json`, avec un `code` métier stable que les clients utilisent
+      pour choisir le message à afficher.
+    - Jeton d'accès : JWT signé en RS256, durée de vie 15 minutes, à envoyer dans l'en-tête
+      `Authorization: Bearer <jeton>`. Charge utile : sub (identifiant de l'utilisateur), role,
+      iss = "lightway-identite", aud = "lightway-api", iat, exp (iat + 15 min), jti.
+      Toutes les routes de ce contrat sont publiques ; le schéma de sécurité `bearerAuth`
+      sera déclaré avec les premières routes protégées (par exemple GET /api/v1/users/me).
+    - Jeton de rafraîchissement : valeur opaque de 32 octets (base64url), durée de vie 30 jours,
+      à usage unique (rotation à chaque renouvellement).
+
+    **Client web** : le jeton de rafraîchissement est transmis dans un cookie `refresh_token`
+    (HttpOnly, Secure, SameSite=Strict, chemin `/api/v1/auth`) et n'apparaît pas dans le corps
+    des réponses. Le client mobile le reçoit dans le corps et le conserve dans le stockage
+    sécurisé du téléphone (expo-secure-store).
+  contact:
+    name: Équipe LightWay Cameroon
+  license:
+    name: Propriétaire – usage réservé au projet LightWay Cameroon
+    identifier: LicenseRef-LightWay-Proprietaire
+
+servers:
+  - url: '{baseUrl}'
+    description: Microservice « Identité et accès »
+    variables:
+      baseUrl:
+        default: http://localhost:3000
+        description: Adresse du microservice (développement par défaut).
+
+tags:
+  - name: Inscription
+    description: Création de compte et vérification par code à usage unique.
+  - name: Connexion
+    description: Connexion par identifiants, par Google et second facteur des administrateurs.
+  - name: Session
+    description: Renouvellement et fermeture de session.
+  - name: Mot de passe
+    description: Mot de passe oublié et réinitialisation.
+  - name: Clés publiques
+    description: Clés de vérification des jetons pour les autres microservices.
+
+paths:
+
+  /api/v1/auth/register:
+    post:
+      tags: [Inscription]
+      operationId: inscrire
+      summary: Inscription par identifiants
+      description: |
+        Crée un compte au statut EN_ATTENTE et envoie un code à 6 chiffres sur le canal
+        correspondant à l'identifiant (e-mail ou SMS). Le compte ne peut pas se connecter
+        tant que le code n'a pas été validé (POST /verify).
+        Limite : 10 inscriptions par heure et par adresse IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InscriptionDto' }
+      responses:
+        '201':
+          description: Compte créé, code envoyé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CodeEnvoyeDto' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '409':
+          description: Un compte existe déjà avec cet identifiant (code IDENTIFIANT_EXISTANT).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+              example:
+                type: /erreurs/identifiant-existant
+                title: Identifiant déjà utilisé
+                status: 409
+                code: IDENTIFIANT_EXISTANT
+                detail: Un compte existe déjà avec cette adresse e-mail.
+                instance: /api/v1/auth/register
+                traceId: 5f2c9a1e7b3d4c60
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/auth/verify:
+    post:
+      tags: [Inscription]
+      operationId: verifierCompte
+      summary: Vérification du compte par code
+      description: |
+        Valide le code reçu après l'inscription. En cas de succès, le compte passe au statut
+        ACTIF, l'événement `utilisateur.cree` est publié et l'utilisateur est connecté.
+        Le code est à usage unique, valable 10 minutes, avec 5 essais au plus.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerificationDto' }
+      responses:
+        '200': { $ref: '#/components/responses/Jetons' }
+        '400':
+          description: Code incorrect (CODE_INVALIDE) ou données invalides (VALIDATION).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+              example:
+                type: /erreurs/code-invalide
+                title: Code invalide
+                status: 400
+                code: CODE_INVALIDE
+                detail: Le code saisi est incorrect.
+                instance: /api/v1/auth/verify
+                traceId: 5f2c9a1e7b3d4c60
+        '410':
+          description: Le code a expiré (CODE_EXPIRE). Il faut en demander un nouveau.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/auth/verify/resend:
+    post:
+      tags: [Inscription]
+      operationId: renvoyerCode
+      summary: Renvoi du code de vérification
+      description: |
+        Envoie un nouveau code et invalide le précédent. La réponse est identique que le compte
+        existe ou non, pour ne pas révéler l'existence d'un compte.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdentifiantDto' }
+      responses:
+        '202': { description: Demande prise en compte. }
+        '400': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Connexion]
+      operationId: connecter
+      summary: Connexion par identifiants
+      description: |
+        Vérifie l'identifiant et le mot de passe (Argon2id, temps de réponse constant).
+        - Conducteur : la réponse contient les jetons.
+        - Administrateur : un code de second facteur est envoyé par e-mail et la réponse
+          indique `secondFacteurRequis: true` ; la connexion se termine avec
+          POST /login/second-factor.
+
+        Après 5 échecs en 15 minutes pour un même identifiant ou une même adresse IP,
+        les tentatives sont refusées avec 429.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConnexionDto' }
+      responses:
+        '200':
+          description: Connexion réussie, ou second facteur requis pour un administrateur.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/CookieRefresh' }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/JetonsDto'
+                  - $ref: '#/components/schemas/SecondFacteurRequisDto'
+        '400': { $ref: '#/components/responses/Validation' }
+        '401':
+          description: |
+            Identifiant ou mot de passe incorrect (IDENTIFIANTS_INCORRECTS). Le message est
+            le même que le compte existe ou non.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+              example:
+                type: /erreurs/identifiants-incorrects
+                title: Identifiants incorrects
+                status: 401
+                code: IDENTIFIANTS_INCORRECTS
+                detail: L'identifiant ou le mot de passe est incorrect.
+                instance: /api/v1/auth/login
+                traceId: 5f2c9a1e7b3d4c60
+        '403':
+          description: Compte non vérifié (COMPTE_NON_VERIFIE) ou suspendu (COMPTE_SUSPENDU).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+              example:
+                type: /erreurs/compte-non-verifie
+                title: Compte non vérifié
+                status: 403
+                code: COMPTE_NON_VERIFIE
+                detail: Validez votre compte avec le code reçu avant de vous connecter.
+                instance: /api/v1/auth/login
+                traceId: 5f2c9a1e7b3d4c60
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/auth/login/second-factor:
+    post:
+      tags: [Connexion]
+      operationId: validerSecondFacteur
+      summary: Validation du second facteur (administrateurs)
+      description: |
+        Termine la connexion d'un administrateur avec le code reçu par e-mail après
+        POST /login. Mêmes règles que les autres codes : 10 minutes, 5 essais, usage unique.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerificationDto' }
+      responses:
+        '200': { $ref: '#/components/responses/Jetons' }
+        '400':
+          description: Code incorrect (CODE_INVALIDE) ou données invalides (VALIDATION).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '410':
+          description: Le code a expiré (CODE_EXPIRE). Il faut se reconnecter.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/auth/google:
+    post:
+      tags: [Connexion]
+      operationId: connecterAvecGoogle
+      summary: Connexion ou inscription avec Google
+      description: |
+        Un seul flux pour la connexion et l'inscription. Le serveur vérifie l'idToken obtenu
+        par le client auprès de Google (signature, émetteur, audience, expiration).
+        - Compte Google déjà lié : connexion.
+        - E-mail correspondant à un compte existant : liaison du compte Google, puis connexion.
+        - Sinon : création d'un compte ACTIF (réponse 201).
+
+        Aucun compte n'est créé ni lié si Google n'a pas vérifié l'adresse e-mail.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleDto' }
+      responses:
+        '200': { $ref: '#/components/responses/Jetons' }
+        '201':
+          description: Compte créé avec Google, utilisateur connecté.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/CookieRefresh' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JetonsDto' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401':
+          description: idToken invalide, expiré ou e-mail non vérifié par Google (JETON_GOOGLE_INVALIDE).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '403':
+          description: Compte suspendu (COMPTE_SUSPENDU).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Session]
+      operationId: rafraichir
+      summary: Renouvellement de la session
+      description: |
+        Échange un jeton de rafraîchissement contre une nouvelle paire de jetons. L'ancien jeton
+        est invalidé (rotation). La présentation d'un jeton déjà utilisé révoque toutes les
+        sessions de la même famille (détection de vol).
+        Client web : corps vide, le jeton est lu dans le cookie `refresh_token`.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CookieRefresh'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RafraichirDto' }
+      responses:
+        '200': { $ref: '#/components/responses/Jetons' }
+        '401':
+          description: Jeton absent, inconnu, expiré, révoqué ou déjà utilisé (SESSION_EXPIREE).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+              example:
+                type: /erreurs/session-expiree
+                title: Session expirée
+                status: 401
+                code: SESSION_EXPIREE
+                detail: Votre session a expiré. Reconnectez-vous.
+                instance: /api/v1/auth/refresh
+                traceId: 5f2c9a1e7b3d4c60
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Session]
+      operationId: deconnecter
+      summary: Déconnexion
+      description: |
+        Ferme la session de l'appareil courant, ou toutes les sessions de l'utilisateur si
+        `partout` vaut true. Opération idempotente : un jeton inconnu renvoie aussi 204.
+        Client web : le jeton est lu dans le cookie `refresh_token`, qui est supprimé.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CookieRefresh'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeconnexionDto' }
+      responses:
+        '204': { description: Session fermée. }
+        '400': { $ref: '#/components/responses/Validation' }
+
+  /api/v1/auth/password/forgot:
+    post:
+      tags: [Mot de passe]
+      operationId: demanderReinitialisation
+      summary: Mot de passe oublié
+      description: |
+        Envoie un code de réinitialisation si un compte correspond à l'identifiant.
+        La réponse est toujours 202, pour ne pas révéler l'existence d'un compte.
+        Limite : 3 demandes par heure et par identifiant.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdentifiantDto' }
+      responses:
+        '202': { description: Demande prise en compte. }
+        '400': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/auth/password/reset:
+    post:
+      tags: [Mot de passe]
+      operationId: reinitialiserMotDePasse
+      summary: Réinitialisation du mot de passe
+      description: |
+        Remplace le mot de passe après validation du code reçu. Toutes les sessions ouvertes
+        de l'utilisateur sont fermées ; il doit se reconnecter.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReinitialisationDto' }
+      responses:
+        '204':
+          description: Mot de passe modifié, toutes les sessions sont fermées.
+        '400':
+          description: Code incorrect (CODE_INVALIDE), mot de passe trop faible (MOT_DE_PASSE_FAIBLE) ou données invalides (VALIDATION).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+              example:
+                type: /erreurs/mot-de-passe-faible
+                title: Mot de passe trop faible
+                status: 400
+                code: MOT_DE_PASSE_FAIBLE
+                detail: Le mot de passe doit contenir au moins 10 caractères, une majuscule, une minuscule et un chiffre.
+                instance: /api/v1/auth/password/reset
+                traceId: 5f2c9a1e7b3d4c60
+        '410':
+          description: Le code a expiré (CODE_EXPIRE).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /.well-known/jwks.json:
+    get:
+      tags: [Clés publiques]
+      operationId: publierJwks
+      summary: Clés publiques de vérification des jetons (JWKS)
+      description: |
+        Utilisée par les autres microservices pour vérifier localement les jetons d'accès RS256.
+        Le champ `kid` de l'en-tête du jeton désigne la clé à utiliser. Pendant une rotation,
+        l'ancienne et la nouvelle clé sont publiées ensemble. Réponse mise en cache (Cache-Control).
+      security: []
+      responses:
+        '200':
+          description: Jeu de clés publiques.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'public, max-age=3600' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jwks' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+components:
+
+  parameters:
+    CookieRefresh:
+      name: refresh_token
+      in: cookie
+      required: false
+      description: Jeton de rafraîchissement (client web uniquement).
+      schema: { type: string }
+
+  headers:
+    CookieRefresh:
+      description: |
+        Client web uniquement : dépose le jeton de rafraîchissement dans un cookie
+        `refresh_token` (HttpOnly, Secure, SameSite=Strict, Path=/api/v1/auth, Max-Age=2592000).
+      schema: { type: string }
+    RetryAfter:
+      description: Nombre de secondes à attendre avant de réessayer.
+      schema: { type: integer, example: 900 }
+
+  responses:
+    Jetons:
+      description: Utilisateur connecté.
+      headers:
+        Set-Cookie: { $ref: '#/components/headers/CookieRefresh' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/JetonsDto' }
+    Validation:
+      description: Données invalides (VALIDATION). Le champ `erreurs` détaille chaque champ en cause.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Probleme' }
+          example:
+            type: /erreurs/validation
+            title: Données invalides
+            status: 400
+            code: VALIDATION
+            detail: Un ou plusieurs champs sont invalides.
+            instance: /api/v1/auth/register
+            traceId: 5f2c9a1e7b3d4c60
+            erreurs:
+              - champ: identifiant
+                message: Adresse e-mail ou numéro de téléphone invalide.
+    TropDeTentatives:
+      description: Trop de tentatives (TROP_DE_TENTATIVES). Réessayer après le délai indiqué.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Probleme' }
+          example:
+            type: /erreurs/trop-de-tentatives
+            title: Trop de tentatives
+            status: 429
+            code: TROP_DE_TENTATIVES
+            detail: Trop de tentatives. Réessayez dans 15 minutes.
+            instance: /api/v1/auth/login
+            traceId: 5f2c9a1e7b3d4c60
+
+  schemas:
+
+    # ---------------------------------------------------------------- entrées
+
+    Identifiant:
+      type: string
+      description: Adresse e-mail ou numéro de téléphone au format E.164 (+237…).
+      maxLength: 254
+      examples: ['aicha.ndong@exemple.cm', '+237690000000']
+
+    MotDePasse:
+      type: string
+      description: 10 caractères au moins, avec au moins une majuscule, une minuscule et un chiffre.
+      minLength: 10
+      maxLength: 128
+      pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{10,128}$'
+      format: password
+
+    CodeOtp:
+      type: string
+      description: Code à usage unique de 6 chiffres.
+      pattern: '^\d{6}$'
+      example: '482913'
+
+    Appareil:
+      type: string
+      description: Description de l'appareil, affichée dans la liste des sessions.
+      maxLength: 128
+      example: 'Pixel 7 – Android 14'
+
+    InscriptionDto:
+      type: object
+      required: [nom, prenom, identifiant, motDePasse, accepteConditions, consentementLocalisation]
+      additionalProperties: false
+      properties:
+        nom: { type: string, minLength: 2, maxLength: 60, example: Ndong }
+        prenom: { type: string, minLength: 2, maxLength: 60, example: Aïcha }
+        identifiant: { $ref: '#/components/schemas/Identifiant' }
+        motDePasse: { $ref: '#/components/schemas/MotDePasse' }
+        accepteConditions:
+          type: boolean
+          const: true
+          description: Acceptation des conditions d'utilisation (obligatoire).
+        consentementLocalisation:
+          type: boolean
+          description: Consentement à l'utilisation de la localisation.
+
+    VerificationDto:
+      type: object
+      required: [identifiant, code, appareil]
+      additionalProperties: false
+      properties:
+        identifiant: { $ref: '#/components/schemas/Identifiant' }
+        code: { $ref: '#/components/schemas/CodeOtp' }
+        appareil: { $ref: '#/components/schemas/Appareil' }
+
+    IdentifiantDto:
+      type: object
+      required: [identifiant]
+      additionalProperties: false
+      properties:
+        identifiant: { $ref: '#/components/schemas/Identifiant' }
+
+    ConnexionDto:
+      type: object
+      required: [identifiant, motDePasse, appareil]
+      additionalProperties: false
+      properties:
+        identifiant: { $ref: '#/components/schemas/Identifiant' }
+        motDePasse:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 128
+          description: Aucune règle de robustesse n'est vérifiée à la connexion.
+        appareil: { $ref: '#/components/schemas/Appareil' }
+
+    GoogleDto:
+      type: object
+      required: [idToken, appareil]
+      additionalProperties: false
+      properties:
+        idToken:
+          type: string
+          description: Jeton d'identité obtenu par le client auprès de Google Sign-In.
+        appareil: { $ref: '#/components/schemas/Appareil' }
+
+    RefreshToken:
+      type: string
+      description: Jeton de rafraîchissement opaque (32 octets encodés en base64url).
+      pattern: '^[A-Za-z0-9_-]{43}$'
+
+    RafraichirDto:
+      type: object
+      additionalProperties: false
+      description: Obligatoire pour le client mobile ; le client web envoie un corps vide (cookie).
+      properties:
+        refreshToken: { $ref: '#/components/schemas/RefreshToken' }
+
+    DeconnexionDto:
+      type: object
+      additionalProperties: false
+      properties:
+        refreshToken:
+          $ref: '#/components/schemas/RefreshToken'
+          description: Obligatoire pour le client mobile ; absent pour le client web (cookie).
+        partout:
+          type: boolean
+          default: false
+          description: Fermer toutes les sessions de l'utilisateur, sur tous ses appareils.
+
+    ReinitialisationDto:
+      type: object
+      required: [identifiant, code, nouveauMotDePasse]
+      additionalProperties: false
+      properties:
+        identifiant: { $ref: '#/components/schemas/Identifiant' }
+        code: { $ref: '#/components/schemas/CodeOtp' }
+        nouveauMotDePasse: { $ref: '#/components/schemas/MotDePasse' }
+
+    # ---------------------------------------------------------------- réponses
+
+    Role:
+      type: string
+      enum: [CONDUCTEUR, ADMINISTRATEUR, SUPER_ADMINISTRATEUR]
+
+    UtilisateurResumeDto:
+      type: object
+      required: [id, nom, prenom, role, emailVerifie]
+      properties:
+        id: { type: string, format: uuid }
+        nom: { type: string, example: Ndong }
+        prenom: { type: string, example: Aïcha }
+        role: { $ref: '#/components/schemas/Role' }
+        emailVerifie: { type: boolean }
+
+    JetonsDto:
+      type: object
+      required: [accessToken, tokenType, expiresIn, utilisateur]
+      properties:
+        accessToken:
+          type: string
+          description: JWT RS256.
+        refreshToken:
+          $ref: '#/components/schemas/RefreshToken'
+          description: Présent pour le client mobile uniquement ; le client web le reçoit en cookie.
+        tokenType:
+          type: string
+          const: Bearer
+        expiresIn:
+          type: integer
+          description: Durée de validité du jeton d'accès, en secondes.
+          example: 900
+        utilisateur: { $ref: '#/components/schemas/UtilisateurResumeDto' }
+
+    SecondFacteurRequisDto:
+      type: object
+      required: [secondFacteurRequis, canal]
+      properties:
+        secondFacteurRequis:
+          type: boolean
+          const: true
+        canal:
+          type: string
+          const: EMAIL
+          description: Canal sur lequel le code a été envoyé.
+
+    CodeEnvoyeDto:
+      type: object
+      required: [canal]
+      properties:
+        canal:
+          type: string
+          enum: [EMAIL, SMS]
+          description: Canal sur lequel le code de vérification a été envoyé.
+
+    Jwks:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            required: [kty, kid, use, alg, n, e]
+            properties:
+              kty: { type: string, const: RSA }
+              kid: { type: string, example: '2026-11-a' }
+              use: { type: string, const: sig }
+              alg: { type: string, const: RS256 }
+              n: { type: string, description: Module RSA (base64url). }
+              e: { type: string, example: AQAB }
+
+    # ---------------------------------------------------------------- erreurs
+
+    CodeErreur:
+      type: string
+      description: Code métier stable, utilisé par les clients pour choisir le message affiché.
+      enum:
+        - VALIDATION
+        - IDENTIFIANT_EXISTANT
+        - CODE_INVALIDE
+        - CODE_EXPIRE
+        - IDENTIFIANTS_INCORRECTS
+        - COMPTE_NON_VERIFIE
+        - COMPTE_SUSPENDU
+        - JETON_GOOGLE_INVALIDE
+        - SESSION_EXPIREE
+        - MOT_DE_PASSE_FAIBLE
+        - TROP_DE_TENTATIVES
+        - NON_AUTHENTIFIE
+        - ACCES_INTERDIT
+        - ERREUR_INTERNE
+
+    Probleme:
+      type: object
+      description: Réponse d'erreur au format « Problem Details » (RFC 9457).
+      required: [type, title, status, code, traceId]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: Identifiant stable du type d'erreur.
+          example: /erreurs/identifiants-incorrects
+        title:
+          type: string
+          description: Résumé lisible, identique pour toutes les occurrences du même type.
+        status:
+          type: integer
+          description: Code HTTP, répété dans le corps.
+        code: { $ref: '#/components/schemas/CodeErreur' }
+        detail:
+          type: string
+          description: Explication propre à cette occurrence. Ne jamais l'analyser côté client.
+        instance:
+          type: string
+          format: uri-reference
+          description: Route qui a produit l'erreur.
+        traceId:
+          type: string
+          description: Identifiant de trace à communiquer au support ; il relie l'erreur aux journaux.
+        erreurs:
+          type: array
+          description: Détail par champ, présent uniquement pour le code VALIDATION.
+          items:
+            type: object
+            required: [champ, message]
+            properties:
+              champ: { type: string }
+              message: { type: string }
