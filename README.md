@@ -31,6 +31,20 @@
 $ npm install
 ```
 
+## Identity and access service
+
+The identity service reads its PostgreSQL and Redis connection settings from environment
+variables. Copy `.env.example` to `.env` for local development, then start the complete
+service stack with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+The service is available at `http://localhost:3000`. Its liveness and readiness probes
+are `GET /health/live` and `GET /health/ready`; readiness checks both PostgreSQL and Redis.
+The same environment variables can be used to run the service outside Docker.
+
 ## Compile and run the project
 
 ```bash
