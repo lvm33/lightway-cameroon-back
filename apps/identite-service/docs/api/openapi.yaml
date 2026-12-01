@@ -42,6 +42,8 @@ servers:
         description: Adresse du microservice (développement par défaut).
 
 tags:
+  - name: Health
+    description: Sondes de vie et de disponibilité du microservice.
   - name: Inscription
     description: Création de compte et vérification par code à usage unique.
   - name: Connexion
@@ -54,6 +56,63 @@ tags:
     description: Clés de vérification des jetons pour les autres microservices.
 
 paths:
+
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: verifierVie
+      summary: Vérifier que le processus est démarré
+      description: Sonde de vie, indépendante de PostgreSQL et Redis.
+      security: []
+      responses:
+        '200':
+          description: Le processus fonctionne.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: verifierDisponibilite
+      summary: Vérifier la disponibilité des dépendances
+      description: Retourne 200 uniquement lorsque PostgreSQL et Redis répondent.
+      security: []
+      responses:
+        '200':
+          description: PostgreSQL et Redis sont disponibles.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, checks]
+                properties:
+                  status: { type: string, const: ok }
+                  checks:
+                    type: object
+                    required: [database, redis]
+                    properties:
+                      database: { type: string, const: ok }
+                      redis: { type: string, const: ok }
+        '503':
+          description: Au moins une dépendance est indisponible.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, checks]
+                properties:
+                  status: { type: string, const: error }
+                  checks:
+                    type: object
+                    required: [database, redis]
+                    properties:
+                      database: { type: string, enum: [ok, error] }
+                      redis: { type: string, enum: [ok, error] }
 
   /api/v1/auth/register:
     post:
