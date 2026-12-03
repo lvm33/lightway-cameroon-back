@@ -3,12 +3,14 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { HealthController } from './../src/health/health.controller';
-import { RedisService } from './../src/redis/redis.service';
+import { HealthController } from './../src/core/health/health.controller';
+import { RedisService } from './../src/core/redis/redis.service';
 
 describe('HealthController (e2e)', () => {
   let app: INestApplication<App>;
-  const dataSource = { query: jest.fn().mockResolvedValue([{ '?column?': 1 }]) };
+  const dataSource = {
+    query: jest.fn().mockResolvedValue([{ '?column?': 1 }]),
+  };
   const redisService = { ping: jest.fn().mockResolvedValue('PONG') };
 
   beforeEach(async () => {
