@@ -16,6 +16,17 @@ describe('validateEnvironment', () => {
         port: 6379,
         password: undefined,
       },
+      tokens: {
+        activeKid: undefined,
+        privateKey: undefined,
+        publicKeys: {},
+        issuer: 'lightway-identite',
+        audience: 'lightway-api',
+        expiresInSeconds: 900,
+      },
+      security: {
+        attemptLimitHashKey: undefined,
+      },
     });
   });
 
@@ -40,5 +51,35 @@ describe('validateEnvironment', () => {
     expect(() => validateEnvironment({ DATABASE_HOST: ' ' })).toThrow(
       'DATABASE_HOST must be a non-empty string',
     );
+  });
+
+  it('decodes configured signing and verification keys', () => {
+    const privateKey = '-----BEGIN PRIVATE KEY-----\nprivate\n';
+    const publicKey = '-----BEGIN PUBLIC KEY-----\npublic\n';
+
+    expect(
+      validateEnvironment({
+        JWT_ACTIVE_KID: 'key-1',
+        JWT_PRIVATE_KEY_B64: Buffer.from(privateKey).toString('base64'),
+        JWT_PUBLIC_KEYS_B64: JSON.stringify({
+          'key-1': Buffer.from(publicKey).toString('base64'),
+          'key-old': Buffer.from('old public').toString('base64'),
+        }),
+        ATTEMPT_LIMIT_HASH_KEY: 'test-secret',
+      }),
+    ).toMatchObject({
+      tokens: {
+        activeKid: 'key-1',
+        privateKey,
+        publicKeys: { 'key-1': publicKey, 'key-old': 'old public' },
+      },
+      security: { attemptLimitHashKey: 'test-secret' },
+    });
+  });
+
+  it('rejects malformed public key configuration', () => {
+    expect(() =>
+      validateEnvironment({ JWT_PUBLIC_KEYS_B64: 'not-json' }),
+    ).toThrow('JWT_PUBLIC_KEYS_B64 must be a JSON object');
   });
 });

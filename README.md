@@ -45,6 +45,68 @@ The service is available at `http://localhost:3000`. Its liveness and readiness 
 are `GET /health/live` and `GET /health/ready`; readiness checks both PostgreSQL and Redis.
 The same environment variables can be used to run the service outside Docker.
 
+The identity schema is managed by versioned TypeORM migrations, which run at service
+startup. Schema synchronization is disabled; add schema changes as new migrations.
+
+Persistence adapters are registered in Nest using these domain ports:
+
+| Injection token            | TypeORM implementation          | Domain interface         |
+| -------------------------- | ------------------------------- | ------------------------ |
+| `UTILISATEUR_REPOSITORY`   | `TypeOrmUtilisateurRepository`  | `UtilisateurRepository`  |
+| `COMPTE_LIE_REPOSITORY`    | `TypeOrmCompteLieRepository`    | `CompteLieRepository`    |
+| `REFRESH_TOKEN_REPOSITORY` | `TypeOrmRefreshTokenRepository` | `RefreshTokenRepository` |
+
+P2 application services should inject a token with `@Inject(TOKEN)` rather than depend
+on a TypeORM repository or adapter directly.
+
+Run the PostgreSQL repository integration tests with Docker available:
+
+```bash
+npm run test:identite:integration
+```
+
+The integration command starts isolated PostgreSQL and Redis containers, applies the
+initial migration to an empty database, checks unique indexes and concurrent refresh-token
+reuse, exercises the Redis attempt limiter, and boots the full Nest module.
+
+### Identity security configuration
+
+The service signs access tokens with RS256 and requires an active signing key at startup.
+Generate an RSA key pair locally, then set `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY_B64`
+(base64-encoded PKCS#8 private PEM), and `JWT_PUBLIC_KEYS_B64` (a JSON object mapping
+each `kid` to a base64-encoded public PEM). Do not commit the private key or `.env`.
+`ATTEMPT_LIMIT_HASH_KEY` must be a separate random secret used to hash identifiers in
+Redis limiter keys.
+
+For example, after generating `private.pem` and `public.pem` with OpenSSL:
+
+```powershell
+$private = [Convert]::ToBase64String([IO.File]::ReadAllBytes("private.pem"))
+$public = [Convert]::ToBase64String([IO.File]::ReadAllBytes("public.pem"))
+$limiterKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+```
+
+Store those values in your local `.env` as `JWT_PRIVATE_KEY_B64`, the matching entry
+in `JWT_PUBLIC_KEYS_B64` (for example `{"lightway-2026-01":"<public-base64>"}`), and
+`ATTEMPT_LIMIT_HASH_KEY`. The JWKS endpoint publishes all configured public keys; for
+rotation, publish the new public key alongside the old one before switching the active
+`kid`, then retain the old public key until access tokens and JWKS caches have expired.
+
+Access tokens contain `sub`, `role`, `iss`, `aud`, `iat`, `exp`, and `jti`; the issuer
+and audience default to `lightway-identite` and `lightway-api`, and the lifetime is
+15 minutes. `SessionService` rotates 32-byte opaque refresh tokens for 30 days and
+revokes a family when it detects reuse. Web clients use the HttpOnly `refresh_token`
+cookie; mobile clients send and receive the token in JSON.
+
+P2 login handlers should use `@SecurityAttempts({ identifiantChamp, successEvent,
+failureEvent })`. The global guard calls `LimiteurTentatives.verifier(...)` before the
+handler and the global interceptor records failures, HMACed identifier/IP counters,
+and allow-listed security-journal events. The limiter stores HMACed identifier/IP
+keys in Redis for 15 minutes. Pass only the
+allow-listed `EntreeJournalSecurite` fields to `JournalSecuriteService`; it has no
+password, OTP, or token fields. The global validation pipe and exception filter emit
+`application/problem+json`; the filter logs the trace ID without request bodies.
+
 ## Compile and run the project
 
 ```bash

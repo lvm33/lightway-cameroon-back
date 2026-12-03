@@ -13,8 +13,12 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      JWT_ACTIVE_KID: ${JWT_ACTIVE_KID:-}
+      JWT_PRIVATE_KEY_B64: ${JWT_PRIVATE_KEY_B64:-}
+      JWT_PUBLIC_KEYS_B64: ${JWT_PUBLIC_KEYS_B64:-}
+      ATTEMPT_LIMIT_HASH_KEY: ${ATTEMPT_LIMIT_HASH_KEY:-}
     ports:
-      - "${PORT:-3000}:3000"
+      - '${PORT:-3000}:3000'
     depends_on:
       postgres:
         condition: service_healthy
