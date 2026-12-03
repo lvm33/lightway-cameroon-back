@@ -1,0 +1,65 @@
+# Socle des microservices : registre Consul, passerelle, discovery et identité.
+#   docker compose up --build
+#   docker compose up --build --scale identite-service=2   (répartition entre deux instances)
+# Interface Consul : http://localhost:8500 — passerelle : http://localhost:3000
+
+name: lightway
+
+x-consul-env: &consul-env
+  CONSUL_URL: http://consul:8500
+  CONSUL_TOKEN: ${CONSUL_TOKEN:-}
+
+services:
+  consul:
+    image: hashicorp/consul:2.1
+    command: agent -server -bootstrap-expect=1 -ui -client=0.0.0.0 -node=consul-1 -data-dir=/consul/data
+    ports:
+      # Interface et API sans ACL : jamais exposées hors de la machine.
+      - "127.0.0.1:8500:8500"
+    volumes:
+      - consul-data:/consul/data
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: .
+      args: { APP: api-gateway }
+    environment:
+      <<: *consul-env
+      PORT: 3000
+      SERVICE_ADDRESS: auto
+      GATEWAY_CORS_ORIGINS: ${GATEWAY_CORS_ORIGINS:-http://localhost:5173,http://localhost:8081}
+      GATEWAY_UPSTREAM_TIMEOUT_MS: ${GATEWAY_UPSTREAM_TIMEOUT_MS:-30000}
+    ports:
+      - "3000:3000"
+    depends_on: [consul]
+    restart: unless-stopped
+
+  discovery:
+    build:
+      context: .
+      args: { APP: discovery }
+    environment:
+      <<: *consul-env
+      PORT: 3002
+      SERVICE_ADDRESS: auto
+    ports:
+      # API interne de supervision : réservée à la machine hôte.
+      - "127.0.0.1:3002:3002"
+    depends_on: [consul]
+    restart: unless-stopped
+
+  identite-service:
+    build:
+      context: .
+      args: { APP: identite-service }
+    environment:
+      <<: *consul-env
+      PORT: 3001
+      SERVICE_ADDRESS: auto
+    # Pas de port publié : on passe par la passerelle.
+    depends_on: [consul]
+    restart: unless-stopped
+
+volumes:
+  consul-data:
