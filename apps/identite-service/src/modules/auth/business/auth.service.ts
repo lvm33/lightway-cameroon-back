@@ -22,6 +22,7 @@ import {
   UTILISATEUR_REPOSITORY,
   type UtilisateurRepository,
 } from '../../users/business/utilisateur.repository';
+import type { Langue } from '../../users/business/utilisateur';
 import type { Utilisateur } from '../../users/data-access/entities/utilisateur.entity';
 import { CodeService } from '../../verification/business/code.service';
 import { GOOGLE_VERIFIER, type GoogleVerifier } from './google-verifier';
@@ -75,6 +76,7 @@ export class AuthService {
       identifiant: string;
       motDePasse: string;
       consentementLocalisation: boolean;
+      langue?: Langue;
     },
     ip: string,
   ): Promise<{ canal: Canal }> {
@@ -98,6 +100,7 @@ export class AuthService {
       statut: 'EN_ATTENTE',
       conditionsAccepteesLe: maintenant,
       consentementLocalisation: donnees.consentementLocalisation,
+      langue: donnees.langue ?? 'fr',
     });
     await this.codes.creerCode(
       this.destinataire(utilisateur, identifiant),
@@ -264,7 +267,7 @@ export class AuthService {
 
   /** A4 — Connexion ou inscription avec Google. */
   async connecterAvecGoogle(
-    donnees: { idToken: string; appareil: string },
+    donnees: { idToken: string; appareil: string; langue?: Langue },
     ip: string,
   ): Promise<ResultatGoogle> {
     const profil = await this.google.verifier(donnees.idToken);
@@ -331,6 +334,7 @@ export class AuthService {
       motDePasseHash: null,
       statut: 'ACTIF',
       emailVerifie: true,
+      langue: donnees.langue ?? 'fr',
     });
     await this.comptesLies.lier({
       utilisateurId: cree.id,

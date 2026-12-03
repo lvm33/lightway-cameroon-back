@@ -62,6 +62,21 @@ describe('AuthService', () => {
       });
     });
 
+    it('envoie le code dans la langue choisie, en français par défaut', async () => {
+      await ctx.auth.inscrire(INSCRIPTION, IP);
+      await ctx.auth.inscrire(
+        { ...INSCRIPTION, identifiant: '+237 690 00 00 01', langue: 'en' },
+        IP,
+      );
+      expect(ctx.notifications.envois.map((e) => e.langue)).toEqual([
+        'fr',
+        'en',
+      ]);
+      const anglophone =
+        await ctx.utilisateurs.trouverParIdentifiant('+237690000001');
+      expect(anglophone?.langue).toBe('en');
+    });
+
     it('refuse un identifiant déjà utilisé (409)', async () => {
       await ctx.auth.inscrire(INSCRIPTION, IP);
       await expect(ctx.auth.inscrire(INSCRIPTION, IP)).rejects.toMatchObject({
@@ -268,6 +283,20 @@ describe('AuthService', () => {
       );
       expect(second.cree).toBe(false);
       expect(second.utilisateur.id).toBe(premier.utilisateur.id);
+    });
+
+    it('crée le compte dans la langue demandée sans changer celle d’un compte existant', async () => {
+      ctx.google.jetons.set('jeton-en', profil);
+      const cree = await ctx.auth.connecterAvecGoogle(
+        { idToken: 'jeton-en', appareil: 'x', langue: 'en' },
+        IP,
+      );
+      expect(cree.utilisateur.langue).toBe('en');
+      const reconnecte = await ctx.auth.connecterAvecGoogle(
+        { idToken: 'jeton-en', appareil: 'x', langue: 'fr' },
+        IP,
+      );
+      expect(reconnecte.utilisateur.langue).toBe('en');
     });
 
     it('refuse une adresse non vérifiée par Google', async () => {

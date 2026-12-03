@@ -563,6 +563,12 @@ components:
       maxLength: 128
       example: 'Pixel 7 – Android 14'
 
+    Langue:
+      type: string
+      enum: [fr, en]
+      default: fr
+      description: Langue des codes et messages envoyés au compte. Français si absente.
+
     InscriptionDto:
       type: object
       required: [nom, prenom, identifiant, motDePasse, accepteConditions, consentementLocalisation]
@@ -579,6 +585,7 @@ components:
         consentementLocalisation:
           type: boolean
           description: Consentement à l'utilisation de la localisation.
+        langue: { $ref: '#/components/schemas/Langue' }
 
     VerificationDto:
       type: object
@@ -619,6 +626,9 @@ components:
           type: string
           description: Jeton d'identité obtenu par le client auprès de Google Sign-In.
         appareil: { $ref: '#/components/schemas/Appareil' }
+        langue:
+          allOf: [{ $ref: '#/components/schemas/Langue' }]
+          description: Langue du compte s'il est créé à cette occasion ; ignorée pour un compte existant.
 
     RefreshToken:
       type: string

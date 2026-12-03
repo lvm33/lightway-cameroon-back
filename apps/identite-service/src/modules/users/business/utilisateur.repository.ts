@@ -1,5 +1,5 @@
 import type { Utilisateur } from '../data-access/entities/utilisateur.entity';
-import type { Role, StatutCompte } from './utilisateur';
+import type { Langue, Role, StatutCompte } from './utilisateur';
 
 export const UTILISATEUR_REPOSITORY = Symbol('UTILISATEUR_REPOSITORY');
 
@@ -14,6 +14,8 @@ export interface NouvelUtilisateur {
   emailVerifie?: boolean;
   conditionsAccepteesLe?: Date | null;
   consentementLocalisation?: boolean;
+  /** Français si absent. */
+  langue?: Langue;
 }
 
 /** Accès aux comptes. Les identifiants reçus sont déjà normalisés. */

@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import {
   Equals,
   IsBoolean,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -13,6 +14,7 @@ import {
   type ValidatorConstraintInterface,
 } from 'class-validator';
 import { estIdentifiantValide } from '../../../../shared/identifiant';
+import { type Langue, LANGUES } from '../../../users/business/utilisateur';
 import { REGLE_MOT_DE_PASSE } from '../../../../shared/mot-de-passe';
 
 @ValidatorConstraint({ name: 'identifiant' })
@@ -33,6 +35,7 @@ const MSG_APPAREIL =
   "La description de l'appareil est obligatoire (128 caractères au plus).";
 const MSG_JETON = 'Jeton de rafraîchissement invalide.';
 const REGLE_JETON = /^[A-Za-z0-9_-]{43}$/;
+const MSG_LANGUE = 'La langue doit être fr ou en.';
 
 export class InscriptionDto {
   @Transform(sansEspacesAutour)
@@ -64,6 +67,11 @@ export class InscriptionDto {
     message: 'Le consentement à la localisation doit être vrai ou faux.',
   })
   consentementLocalisation!: boolean;
+
+  /** Langue des codes et messages envoyés au compte ; français si absente. */
+  @IsOptional()
+  @IsIn(LANGUES, { message: MSG_LANGUE })
+  langue?: Langue;
 }
 
 export class VerificationDto {
@@ -112,6 +120,11 @@ export class GoogleDto {
   @IsNotEmpty({ message: MSG_APPAREIL })
   @MaxLength(128, { message: MSG_APPAREIL })
   appareil!: string;
+
+  /** Langue du compte s'il est créé à cette occasion ; ignorée pour un compte existant. */
+  @IsOptional()
+  @IsIn(LANGUES, { message: MSG_LANGUE })
+  langue?: Langue;
 }
 
 export class RafraichirDto {

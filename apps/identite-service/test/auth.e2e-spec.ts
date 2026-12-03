@@ -157,6 +157,22 @@ describe('Identité — routes /api/v1/auth (e2e)', () => {
     expect(res.body.erreurs[0].champ).toBe('accepteConditions');
   });
 
+  it('accepte la langue fr ou en et refuse les autres', async () => {
+    const res = await http()
+      .post('/api/v1/auth/register')
+      .send({ ...INSCRIPTION, langue: 'de' })
+      .expect(400);
+    expect(res.body.erreurs[0]).toMatchObject({
+      champ: 'langue',
+      message: 'La langue doit être fr ou en.',
+    });
+    await http()
+      .post('/api/v1/auth/register')
+      .send({ ...INSCRIPTION, langue: 'en' })
+      .expect(201);
+    expect(notifications.envois[0].langue).toBe('en');
+  });
+
   it('409 pour un identifiant existant, 403 avant vérification', async () => {
     await http().post('/api/v1/auth/register').send(INSCRIPTION).expect(201);
     await http()

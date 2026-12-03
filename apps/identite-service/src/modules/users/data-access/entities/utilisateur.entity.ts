@@ -8,6 +8,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import {
+  type Langue,
   type Role,
   ROLES,
   type StatutCompte,
@@ -75,7 +76,7 @@ export class Utilisateur {
   statut: StatutCompte;
 
   @Column({ type: 'varchar', length: 2, default: 'fr' })
-  langue: 'fr' | 'en';
+  langue: Langue;
 
   @Column({
     name: 'conditions_acceptees_le',

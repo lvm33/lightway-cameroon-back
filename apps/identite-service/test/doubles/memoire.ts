@@ -64,7 +64,7 @@ export class UtilisateursEnMemoire implements UtilisateurRepository {
       role: d.role ?? 'CONDUCTEUR',
       emailVerifie: d.emailVerifie ?? false,
       telephoneVerifie: false,
-      langue: 'fr',
+      langue: d.langue ?? 'fr',
       conditionsAccepteesLe: d.conditionsAccepteesLe ?? null,
       consentementLocalisation: d.consentementLocalisation ?? false,
       consentementLocalisationLe: null,
