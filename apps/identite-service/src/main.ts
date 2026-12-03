@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import helmet from 'helmet';
 import {
   CONSUL_OPTIONS,
   type ConsulOptions,
@@ -14,6 +15,7 @@ async function bootstrap() {
   // Derrière la passerelle : l'adresse du client est lue dans X-Forwarded-For
   // (limitation des tentatives par adresse IP).
   app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
+  app.use(helmet());
   app.enableShutdownHooks();
   const { port } = app.get<ConsulOptions>(CONSUL_OPTIONS);
   await app.listen(port);
