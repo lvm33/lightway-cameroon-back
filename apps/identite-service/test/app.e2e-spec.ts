@@ -2,14 +2,16 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { IdentiteServiceModule } from './../src/identite-service.module';
+import { IdentiteServiceController } from './../src/identite-service.controller';
+import { IdentiteServiceService } from './../src/identite-service.service';
 
 describe('IdentiteServiceController (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [IdentiteServiceModule],
+      controllers: [IdentiteServiceController],
+      providers: [IdentiteServiceService],
     }).compile();
 
     app = moduleFixture.createNestApplication();

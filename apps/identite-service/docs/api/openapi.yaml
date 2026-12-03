@@ -160,6 +160,10 @@ paths:
         - Administrateur : un code de second facteur est envoyé par e-mail et la réponse
           indique `secondFacteurRequis: true` ; la connexion se termine avec
           POST /login/second-factor.
+        - Client web (requête avec l'en-tête Origin) : le jeton de rafraîchissement est
+          remis dans un cookie HttpOnly, Secure et SameSite=Strict, pas dans le corps.
+        - Client mobile (sans en-tête Origin) : le jeton de rafraîchissement est inclus
+          dans le corps de la réponse.
 
         Après 5 échecs en 15 minutes pour un même identifiant ou une même adresse IP,
         les tentatives sont refusées avec 429.
@@ -193,11 +197,13 @@ paths:
                 title: Identifiants incorrects
                 status: 401
                 code: IDENTIFIANTS_INCORRECTS
-                detail: L'identifiant ou le mot de passe est incorrect.
+                detail: Identifiant ou mot de passe incorrect.
                 instance: /api/v1/auth/login
                 traceId: 5f2c9a1e7b3d4c60
         '403':
-          description: Compte non vérifié (COMPTE_NON_VERIFIE) ou suspendu (COMPTE_SUSPENDU).
+          description: |
+            Compte non vérifié (COMPTE_NON_VERIFIE), suspendu (COMPTE_SUSPENDU)
+            ou second facteur e-mail indisponible (SECOND_FACTEUR_INDISPONIBLE).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Probleme' }
@@ -206,7 +212,7 @@ paths:
                 title: Compte non vérifié
                 status: 403
                 code: COMPTE_NON_VERIFIE
-                detail: Validez votre compte avec le code reçu avant de vous connecter.
+                detail: Veuillez vérifier votre compte avant de vous connecter.
                 instance: /api/v1/auth/login
                 traceId: 5f2c9a1e7b3d4c60
         '429': { $ref: '#/components/responses/TropDeTentatives' }
@@ -234,6 +240,11 @@ paths:
               schema: { $ref: '#/components/schemas/Probleme' }
         '410':
           description: Le code a expiré (CODE_EXPIRE). Il faut se reconnecter.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '403':
+          description: Compte non vérifié, suspendu ou second facteur indisponible.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Probleme' }
@@ -313,7 +324,6 @@ paths:
                 detail: Votre session a expiré. Reconnectez-vous.
                 instance: /api/v1/auth/refresh
                 traceId: 5f2c9a1e7b3d4c60
-        '429': { $ref: '#/components/responses/TropDeTentatives' }
 
   /api/v1/auth/logout:
     post:
@@ -344,7 +354,8 @@ paths:
       description: |
         Envoie un code de réinitialisation si un compte correspond à l'identifiant.
         La réponse est toujours 202, pour ne pas révéler l'existence d'un compte.
-        Limite : 3 demandes par heure et par identifiant.
+        Limite : 3 demandes par heure et par identifiant. Les demandes supplémentaires
+        reçoivent aussi 202 sans déclencher d'envoi.
       security: []
       requestBody:
         required: true
@@ -354,7 +365,6 @@ paths:
       responses:
         '202': { description: Demande prise en compte. }
         '400': { $ref: '#/components/responses/Validation' }
-        '429': { $ref: '#/components/responses/TropDeTentatives' }
 
   /api/v1/auth/password/reset:
     post:
@@ -412,7 +422,6 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Jwks' }
-        '429': { $ref: '#/components/responses/TropDeTentatives' }
 
 components:
 
@@ -481,6 +490,7 @@ components:
     Identifiant:
       type: string
       description: Adresse e-mail ou numéro de téléphone au format E.164 (+237…).
+      minLength: 1
       maxLength: 254
       examples: ['aicha.ndong@exemple.cm', '+237690000000']
 
@@ -501,6 +511,7 @@ components:
     Appareil:
       type: string
       description: Description de l'appareil, affichée dans la liste des sessions.
+      minLength: 1
       maxLength: 128
       example: 'Pixel 7 – Android 14'
 
@@ -616,7 +627,9 @@ components:
       properties:
         accessToken:
           type: string
-          description: JWT RS256.
+          description: |
+            JWT RS256 avec `kid` dans l'en-tête et les claims `sub`, `role`, `sid`,
+            `iss`, `aud`, `iat`, `exp` et `jti`.
         refreshToken:
           $ref: '#/components/schemas/RefreshToken'
           description: Présent pour le client mobile uniquement ; le client web le reçoit en cookie.
@@ -677,6 +690,7 @@ components:
         - IDENTIFIANT_EXISTANT
         - CODE_INVALIDE
         - CODE_EXPIRE
+        - SECOND_FACTEUR_INDISPONIBLE
         - IDENTIFIANTS_INCORRECTS
         - COMPTE_NON_VERIFIE
         - COMPTE_SUSPENDU

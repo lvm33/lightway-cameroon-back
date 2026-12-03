@@ -1,0 +1,27 @@
+﻿services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: lightway-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lightway}
+      POSTGRES_USER: ${POSTGRES_USER:-lightway}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting PostgreSQL}
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: lightway-redis
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
