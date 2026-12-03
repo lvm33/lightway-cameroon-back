@@ -746,6 +746,11 @@ components:
         - NON_AUTHENTIFIE
         - ACCES_INTERDIT
         - ERREUR_INTERNE
+        # Codes produits par la passerelle (api-gateway) devant ce service.
+        - ROUTE_INCONNUE
+        - SERVICE_INDISPONIBLE
+        - ERREUR_PASSERELLE
+        - DELAI_DEPASSE
 
     Probleme:
       type: object
