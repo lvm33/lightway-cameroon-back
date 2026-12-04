@@ -11,10 +11,14 @@ import { JournalSecuriteService } from '../../src/modules/security/audit/journal
 import { LimiteurTentatives } from '../../src/modules/security/rate-limit/limiteur-tentatives.service';
 import { SigningKeysService } from '../../src/modules/tokens/business/signing-keys.service';
 import { TokenService } from '../../src/modules/tokens/business/token.service';
+import { AmorcageSuperAdministrateurService } from '../../src/modules/users/business/amorcage-super-administrateur.service';
+import { GestionComptesService } from '../../src/modules/users/business/gestion-comptes.service';
+import { InvitationService } from '../../src/modules/users/business/invitation.service';
 import { CodeService } from '../../src/modules/verification/business/code.service';
 import {
   ComptesLiesEnMemoire,
   FauxGoogle,
+  InvitationsEnMemoire,
   JournalEnMemoire,
   NotificationsCapturees,
   RefreshTokensEnMemoire,
@@ -28,6 +32,7 @@ export const CONFIG_TEST = {
   jwt: { issuer: 'lightway-identite', audience: 'lightway-api' },
   googleClientIds: ['client-test.apps.googleusercontent.com'],
   webOrigins: ['https://admin.lightway.test'],
+  webAdminUrl: 'https://admin.lightway.test/',
   notification: 'console',
 };
 
@@ -59,14 +64,36 @@ export async function creerContexte() {
   const codes = new CodeService(redis, notifications);
   const limiteur = new LimiteurTentatives(redis);
   const evenements = new EventPublisher(redis);
+  const hasher = new PasswordHasherService();
+  const journal = new JournalSecuriteService(journalRepo);
+  const invitationsRepo = new InvitationsEnMemoire();
+  const invitations = new InvitationService(
+    invitationsRepo,
+    utilisateurs,
+    notifications,
+    hasher,
+    journal,
+    config,
+  );
+  const comptes = new GestionComptesService(
+    utilisateurs,
+    invitations,
+    tokens,
+    journal,
+  );
+  const amorcage = new AmorcageSuperAdministrateurService(
+    utilisateurs,
+    invitations,
+    journal,
+  );
   const auth = new AuthService(
     utilisateurs,
     comptesLies,
-    new PasswordHasherService(),
+    hasher,
     codes,
     tokens,
     limiteur,
-    new JournalSecuriteService(journalRepo),
+    journal,
     evenements,
     google,
   );
@@ -85,5 +112,9 @@ export async function creerContexte() {
     codes,
     limiteur,
     auth,
+    invitationsRepo,
+    invitations,
+    comptes,
+    amorcage,
   };
 }

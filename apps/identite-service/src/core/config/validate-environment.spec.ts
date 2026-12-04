@@ -26,6 +26,7 @@ describe('validateEnvironment', () => {
       },
       googleClientIds: [],
       webOrigins: [],
+      webAdminUrl: 'http://localhost:4200',
       notification: 'console',
     });
   });
@@ -70,5 +71,18 @@ describe('validateEnvironment', () => {
         NOTIFICATION_ADAPTER: 'console',
       }),
     ).toThrow('NOTIFICATION_ADAPTER=console is not allowed');
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        JWT_KEYS_DIR: '/run/secrets/jwt',
+        WEB_ADMIN_URL: 'http://admin.lightway.cm',
+      }),
+    ).toThrow('WEB_ADMIN_URL must use https in production');
+  });
+
+  it('refuses an admin URL that is not http(s)', () => {
+    expect(() =>
+      validateEnvironment({ WEB_ADMIN_URL: 'javascript:alert(1)' }),
+    ).toThrow('WEB_ADMIN_URL must be an http(s) URL');
   });
 });

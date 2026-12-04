@@ -63,6 +63,11 @@ export function validateEnvironment(
     },
     googleClientIds: readList(environment.GOOGLE_CLIENT_IDS),
     webOrigins: readList(environment.WEB_CLIENT_ORIGINS),
+    webAdminUrl: readString(
+      environment.WEB_ADMIN_URL,
+      'WEB_ADMIN_URL',
+      'http://localhost:4200',
+    ),
     notification: readChoice(
       environment.NOTIFICATION_ADAPTER,
       'NOTIFICATION_ADAPTER',
@@ -80,6 +85,12 @@ export function validateEnvironment(
     throw new Error(
       'NOTIFICATION_ADAPTER=console is not allowed in production',
     );
+  }
+  if (!/^https?:\/\/[^\s/]+/.test(config.webAdminUrl)) {
+    throw new Error('WEB_ADMIN_URL must be an http(s) URL');
+  }
+  if (production && !config.webAdminUrl.startsWith('https://')) {
+    throw new Error('WEB_ADMIN_URL must use https in production');
   }
   return { ...config };
 }

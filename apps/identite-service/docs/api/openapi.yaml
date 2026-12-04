@@ -18,8 +18,8 @@ info:
     - Jeton d'accès : JWT signé en RS256, durée de vie 15 minutes, à envoyer dans l'en-tête
       `Authorization: Bearer <jeton>`. Charge utile : sub (identifiant de l'utilisateur), role,
       iss = "lightway-identite", aud = "lightway-api", iat, exp (iat + 15 min), jti.
-      Toutes les routes de ce contrat sont publiques ; le schéma de sécurité `bearerAuth`
-      sera déclaré avec les premières routes protégées (par exemple GET /api/v1/users/me).
+      Les routes /api/v1/auth sont publiques ; les routes /api/v1/users exigent un jeton
+      d'accès d'administrateur (schéma de sécurité `bearerAuth`).
     - Jeton de rafraîchissement : valeur opaque de 32 octets (base64url), durée de vie 30 jours,
       à usage unique (rotation à chaque renouvellement).
 
@@ -52,11 +52,21 @@ tags:
     description: Renouvellement et fermeture de session.
   - name: Mot de passe
     description: Mot de passe oublié et réinitialisation.
+  - name: Comptes
+    description: |
+      Gestion des comptes par l'administration (UC-AUTH-10, UC-ADM-08). Tout administrateur
+      consulte les comptes et suspend, réactive ou supprime un conducteur. Seul le
+      super-administrateur crée un administrateur, change un rôle ou agit sur un compte
+      d'administration (RG-AUTH-07). Le dernier super-administrateur actif ne peut être ni
+      suspendu, ni supprimé, ni rétrogradé (RG-AUTH-08) ; personne n'agit ainsi sur son propre
+      compte. Chaque opération est inscrite au journal de sécurité avec l'ancienne et la
+      nouvelle valeur.
+  - name: Activation
+    description: Activation d'un compte administrateur avec le lien reçu par e-mail.
   - name: Clés publiques
     description: Clés de vérification des jetons pour les autres microservices.
 
 paths:
-
   /health/live:
     get:
       tags: [Health]
@@ -452,6 +462,233 @@ paths:
               schema: { $ref: '#/components/schemas/Probleme' }
         '429': { $ref: '#/components/responses/TropDeTentatives' }
 
+  /api/v1/auth/invitation/accept:
+    post:
+      tags: [Activation]
+      operationId: accepterInvitation
+      summary: Activation d'un compte administrateur
+      description: |
+        Le lien d'activation (valable 72 heures, à usage unique) porte le jeton dans son
+        fragment : `https://admin…/activation#jeton=…`. Le titulaire choisit son mot de passe ;
+        le compte devient ACTIF et l'adresse e-mail est vérifiée. Il se connecte ensuite avec
+        le second facteur, comme tout administrateur.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptationInvitationDto' }
+      responses:
+        '204':
+          description: Compte activé.
+        '400':
+          description: Mot de passe trop faible (MOT_DE_PASSE_FAIBLE) ou données invalides (VALIDATION).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '410':
+          description: Lien inconnu, expiré ou déjà utilisé (INVITATION_INVALIDE).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+        '429': { $ref: '#/components/responses/TropDeTentatives' }
+
+  /api/v1/users:
+    get:
+      tags: [Comptes]
+      operationId: listerUtilisateurs
+      summary: Liste des comptes
+      description: Comptes les plus récents d'abord. Les comptes supprimés n'apparaissent qu'avec statut=SUPPRIME.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - {
+            name: role,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/Role' },
+          }
+        - {
+            name: statut,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/StatutCompte' },
+          }
+        - name: recherche
+          in: query
+          required: false
+          description: Recherche partielle, sans casse, sur nom, prénom, e-mail et téléphone.
+          schema: { type: string, maxLength: 100 }
+        - {
+            name: page,
+            in: query,
+            required: false,
+            schema: { type: integer, minimum: 1, default: 1 },
+          }
+        - {
+            name: taille,
+            in: query,
+            required: false,
+            schema: { type: integer, minimum: 1, maximum: 100, default: 20 },
+          }
+      responses:
+        '200':
+          description: Une page de comptes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageUtilisateursDto' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+    post:
+      tags: [Comptes]
+      operationId: creerAdministrateur
+      summary: Création d'un compte administrateur (super-administrateur)
+      description: |
+        Crée un compte EN_ATTENTE, sans mot de passe, et envoie un lien d'activation par
+        e-mail. Si l'envoi échoue, le compte est conservé (invitationEnvoyee = false) et
+        l'invitation peut être renvoyée.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreationAdministrateurDto' }
+      responses:
+        '201':
+          description: Compte créé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompteCreeDto' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '409':
+          description: Adresse déjà utilisée (IDENTIFIANT_EXISTANT).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Probleme' }
+
+  /api/v1/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdUtilisateur'
+    get:
+      tags: [Comptes]
+      operationId: lireUtilisateur
+      summary: Fiche d'un compte
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Le compte.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UtilisateurAdminDto' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+    patch:
+      tags: [Comptes]
+      operationId: modifierUtilisateur
+      summary: Modification d'un compte
+      description: |
+        Nom, prénom et langue ; rôle d'un compte d'administration (super-administrateur
+        uniquement). Un changement de rôle ferme les sessions du compte.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModificationUtilisateurDto' }
+      responses:
+        '200':
+          description: Compte modifié.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UtilisateurAdminDto' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+    delete:
+      tags: [Comptes]
+      operationId: supprimerUtilisateur
+      summary: Suppression d'un compte
+      description: Suppression logique (statut SUPPRIME) ; les sessions et l'invitation en cours sont annulées.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204':
+          description: Compte supprimé.
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+
+  /api/v1/users/{id}/suspension:
+    parameters:
+      - $ref: '#/components/parameters/IdUtilisateur'
+    post:
+      tags: [Comptes]
+      operationId: suspendreUtilisateur
+      summary: Suspension d'un compte
+      description: Le compte ne peut plus se connecter ; ses sessions sont fermées immédiatement.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SuspensionDto' }
+      responses:
+        '200':
+          description: Compte suspendu.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UtilisateurAdminDto' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+
+  /api/v1/users/{id}/reactivation:
+    parameters:
+      - $ref: '#/components/parameters/IdUtilisateur'
+    post:
+      tags: [Comptes]
+      operationId: reactiverUtilisateur
+      summary: Réactivation d'un compte suspendu
+      description: Un administrateur qui n'a jamais activé son compte repasse EN_ATTENTE.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Compte réactivé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UtilisateurAdminDto' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+
+  /api/v1/users/{id}/invitation:
+    parameters:
+      - $ref: '#/components/parameters/IdUtilisateur'
+    post:
+      tags: [Comptes]
+      operationId: renvoyerInvitation
+      summary: Nouveau lien d'activation (super-administrateur)
+      description: Pour un administrateur EN_ATTENTE ; le lien précédent cesse de fonctionner.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '202':
+          description: Demande prise en compte.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvitationEnvoyeeDto' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+        '409': { $ref: '#/components/responses/Conflit' }
+
   /.well-known/jwks.json:
     get:
       tags: [Clés publiques]
@@ -474,8 +711,20 @@ paths:
         '429': { $ref: '#/components/responses/TropDeTentatives' }
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Jeton d'accès RS256 d'un administrateur (rôle ADMINISTRATEUR ou SUPER_ADMINISTRATEUR).
 
   parameters:
+    IdUtilisateur:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du compte. Un identifiant mal formé répond 404.
+      schema: { type: string, format: uuid }
     CookieRefresh:
       name: refresh_token
       in: cookie
@@ -494,6 +743,29 @@ components:
       schema: { type: integer, example: 900 }
 
   responses:
+    NonAuthentifie:
+      description: Jeton d'accès absent, invalide ou expiré (NON_AUTHENTIFIE).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Probleme' }
+    AccesInterdit:
+      description: Rôle insuffisant, ou compte de l'appelant qui n'est plus actif (ACCES_INTERDIT).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Probleme' }
+    Introuvable:
+      description: Compte inexistant ou supprimé (UTILISATEUR_INTROUVABLE).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Probleme' }
+    Conflit:
+      description: |
+        Opération impossible : dernier super-administrateur actif (DERNIER_SUPER_ADMINISTRATEUR),
+        action sur son propre compte (ACTION_SUR_SOI) ou état du compte incompatible
+        (TRANSITION_INVALIDE).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Probleme' }
     Jetons:
       description: Utilisateur connecté.
       headers:
@@ -534,7 +806,6 @@ components:
             traceId: 5f2c9a1e7b3d4c60
 
   schemas:
-
     # ---------------------------------------------------------------- entrées
 
     Identifiant:
@@ -571,7 +842,15 @@ components:
 
     InscriptionDto:
       type: object
-      required: [nom, prenom, identifiant, motDePasse, accepteConditions, consentementLocalisation]
+      required:
+        [
+          nom,
+          prenom,
+          identifiant,
+          motDePasse,
+          accepteConditions,
+          consentementLocalisation,
+        ]
       additionalProperties: false
       properties:
         nom: { type: string, minLength: 2, maxLength: 60, example: Ndong }
@@ -663,11 +942,122 @@ components:
         code: { $ref: '#/components/schemas/CodeOtp' }
         nouveauMotDePasse: { $ref: '#/components/schemas/MotDePasse' }
 
+    CreationAdministrateurDto:
+      type: object
+      required: [nom, prenom, email, role]
+      additionalProperties: false
+      properties:
+        nom: { type: string, minLength: 2, maxLength: 60 }
+        prenom: { type: string, minLength: 2, maxLength: 60 }
+        email: { type: string, format: email, maxLength: 254 }
+        role: { $ref: '#/components/schemas/RoleAdministration' }
+        langue: { $ref: '#/components/schemas/Langue' }
+
+    ModificationUtilisateurDto:
+      type: object
+      additionalProperties: false
+      properties:
+        nom: { type: string, minLength: 2, maxLength: 60 }
+        prenom: { type: string, minLength: 2, maxLength: 60 }
+        role: { $ref: '#/components/schemas/RoleAdministration' }
+        langue: { $ref: '#/components/schemas/Langue' }
+
+    SuspensionDto:
+      type: object
+      required: [motif]
+      additionalProperties: false
+      properties:
+        motif:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: Raison inscrite au journal de sécurité.
+
+    AcceptationInvitationDto:
+      type: object
+      required: [jeton, motDePasse]
+      additionalProperties: false
+      properties:
+        jeton:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Jeton lu dans le fragment du lien d'activation.
+        motDePasse: { $ref: '#/components/schemas/MotDePasse' }
+
     # ---------------------------------------------------------------- réponses
 
     Role:
       type: string
       enum: [CONDUCTEUR, ADMINISTRATEUR, SUPER_ADMINISTRATEUR]
+
+    RoleAdministration:
+      type: string
+      enum: [ADMINISTRATEUR, SUPER_ADMINISTRATEUR]
+
+    StatutCompte:
+      type: string
+      enum: [EN_ATTENTE, ACTIF, SUSPENDU, SUPPRIME]
+      description: EN_ATTENTE pour un compte pas encore vérifié ou un administrateur pas encore activé.
+
+    UtilisateurAdminDto:
+      type: object
+      description: Fiche d'un compte vue par l'administration (aucun secret).
+      required:
+        [
+          id,
+          nom,
+          prenom,
+          email,
+          telephone,
+          role,
+          statut,
+          langue,
+          emailVerifie,
+          telephoneVerifie,
+          derniereConnexion,
+          creeLe,
+          modifieLe,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        nom: { type: string }
+        prenom: { type: string }
+        email: { type: [string, 'null'], format: email }
+        telephone: { type: [string, 'null'], example: '+237690000000' }
+        role: { $ref: '#/components/schemas/Role' }
+        statut: { $ref: '#/components/schemas/StatutCompte' }
+        langue: { $ref: '#/components/schemas/Langue' }
+        emailVerifie: { type: boolean }
+        telephoneVerifie: { type: boolean }
+        derniereConnexion: { type: [string, 'null'], format: date-time }
+        creeLe: { type: string, format: date-time }
+        modifieLe: { type: string, format: date-time }
+
+    PageUtilisateursDto:
+      type: object
+      required: [elements, total, page, taille]
+      properties:
+        elements:
+          type: array
+          items: { $ref: '#/components/schemas/UtilisateurAdminDto' }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        taille: { type: integer, minimum: 1, maximum: 100 }
+
+    CompteCreeDto:
+      type: object
+      required: [utilisateur, invitationEnvoyee]
+      properties:
+        utilisateur: { $ref: '#/components/schemas/UtilisateurAdminDto' }
+        invitationEnvoyee:
+          type: boolean
+          description: Faux si l'e-mail n'a pas pu partir ; l'invitation peut être renvoyée.
+
+    InvitationEnvoyeeDto:
+      type: object
+      required: [invitationEnvoyee]
+      properties:
+        invitationEnvoyee: { type: boolean }
 
     UtilisateurResumeDto:
       type: object
@@ -756,6 +1146,11 @@ components:
         - NON_AUTHENTIFIE
         - ACCES_INTERDIT
         - ERREUR_INTERNE
+        - UTILISATEUR_INTROUVABLE
+        - DERNIER_SUPER_ADMINISTRATEUR
+        - ACTION_SUR_SOI
+        - TRANSITION_INVALIDE
+        - INVITATION_INVALIDE
         # Codes produits par la passerelle (api-gateway) devant ce service.
         - ROUTE_INCONNUE
         - SERVICE_INDISPONIBLE

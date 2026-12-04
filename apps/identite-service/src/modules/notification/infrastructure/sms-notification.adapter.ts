@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { NotificationPort } from '../domain/notification.port';
-import type { NotificationCode } from '../domain/notification.types';
+import type {
+  NotificationCode,
+  NotificationInvitation,
+} from '../domain/notification.types';
 import { creerMessage } from '../templates/notification.templates';
 
 @Injectable()
@@ -34,5 +37,12 @@ export class SmsNotificationAdapter implements NotificationPort {
     if (!reponse.ok) {
       throw new Error(`Échec de l'envoi SMS : HTTP ${reponse.status}.`);
     }
+  }
+
+  /** Les invitations partent uniquement par e-mail : les administrateurs ont tous une adresse. */
+  envoyerInvitation(_invitation: NotificationInvitation): Promise<void> {
+    return Promise.reject(
+      new Error("Les invitations ne s'envoient pas par SMS."),
+    );
   }
 }

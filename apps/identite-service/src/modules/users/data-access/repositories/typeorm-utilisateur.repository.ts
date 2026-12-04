@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { Not, QueryFailedError, Repository } from 'typeorm';
 import { ErreurMetier } from '../../../../shared/erreurs/erreur-metier';
 import type {
+  FiltreUtilisateurs,
   NouvelUtilisateur,
+  PageUtilisateurs,
   UtilisateurRepository,
 } from '../../business/utilisateur.repository';
 import { Utilisateur } from '../entities/utilisateur.entity';
@@ -44,5 +46,39 @@ export class TypeOrmUtilisateurRepository implements UtilisateurRepository {
 
   enregistrer(utilisateur: Utilisateur): Promise<Utilisateur> {
     return this.repo.save(utilisateur);
+  }
+
+  async rechercher(filtre: FiltreUtilisateurs): Promise<PageUtilisateurs> {
+    const q = this.repo.createQueryBuilder('u');
+    if (filtre.statut) q.andWhere('u.statut = :statut', filtre);
+    else q.andWhere("u.statut <> 'SUPPRIME'");
+    if (filtre.roles?.length) q.andWhere('u.role IN (:...roles)', filtre);
+    const texte = filtre.recherche?.trim();
+    if (texte) {
+      // Les caractères spéciaux de LIKE saisis par l'utilisateur sont cherchés tels quels.
+      const motif = `%${texte.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      q.andWhere(
+        '(u.nom ILIKE :motif OR u.prenom ILIKE :motif OR u.email ILIKE :motif OR u.telephone ILIKE :motif)',
+        { motif },
+      );
+    }
+    const [elements, total] = await q
+      .orderBy('u.cree_le', 'DESC')
+      .addOrderBy('u.id', 'ASC')
+      .skip((filtre.page - 1) * filtre.taille)
+      .take(filtre.taille)
+      .getManyAndCount();
+    return { elements, total };
+  }
+
+  compterSuperAdministrateursActifs(): Promise<number> {
+    return this.repo.countBy({ role: 'SUPER_ADMINISTRATEUR', statut: 'ACTIF' });
+  }
+
+  existeSuperAdministrateur(): Promise<boolean> {
+    return this.repo.existsBy({
+      role: 'SUPER_ADMINISTRATEUR',
+      statut: Not('SUPPRIME'),
+    });
   }
 }

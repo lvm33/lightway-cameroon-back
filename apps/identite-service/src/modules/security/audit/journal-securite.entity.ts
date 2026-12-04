@@ -13,7 +13,19 @@ export const EVENEMENTS_SECURITE = [
   'REINITIALISATION_DEMANDEE',
   'MOT_DE_PASSE_REINITIALISE',
   'VERROUILLAGE',
+  'COMPTE_ADMIN_CREE',
+  'INVITATION_ENVOYEE',
+  'COMPTE_ACTIVE',
+  'COMPTE_MODIFIE',
+  'COMPTE_SUSPENDU',
+  'COMPTE_REACTIVE',
+  'COMPTE_SUPPRIME',
 ] as const;
+
+/** Événements ajoutés par la migration GestionComptes1764900000000. */
+export const EVENEMENTS_GESTION_COMPTES = EVENEMENTS_SECURITE.slice(
+  EVENEMENTS_SECURITE.indexOf('COMPTE_ADMIN_CREE'),
+);
 export type EvenementSecurite = (typeof EVENEMENTS_SECURITE)[number];
 
 /**

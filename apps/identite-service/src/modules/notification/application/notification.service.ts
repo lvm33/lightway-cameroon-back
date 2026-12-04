@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { AppConfig } from '../../../core/config/app-config';
 import type { NotificationPort } from '../domain/notification.port';
-import type { NotificationCode } from '../domain/notification.types';
+import type {
+  NotificationCode,
+  NotificationInvitation,
+} from '../domain/notification.types';
 import {
   CONSOLE_NOTIFICATION,
   EMAIL_NOTIFICATION,
@@ -36,5 +39,11 @@ export class NotificationService implements NotificationPort {
     }
 
     return this.smsAdapter.envoyerCode(notification);
+  }
+
+  async envoyerInvitation(invitation: NotificationInvitation): Promise<void> {
+    if (this.mode === 'console')
+      return this.consoleAdapter.envoyerInvitation(invitation);
+    return this.emailAdapter.envoyerInvitation(invitation);
   }
 }

@@ -7,6 +7,7 @@ import type {
 import type { NotificationPort } from '../../src/modules/notification/domain/notification.port';
 import type {
   NotificationCode,
+  NotificationInvitation,
   ObjetCode,
 } from '../../src/modules/notification/domain/notification.types';
 import type {
@@ -21,7 +22,13 @@ import { RefreshToken } from '../../src/modules/tokens/data-access/refresh-token
 import type { CompteLieRepository } from '../../src/modules/users/business/compte-lie.repository';
 import type { Fournisseur } from '../../src/modules/users/business/utilisateur';
 import type {
+  InvitationRepository,
+  NouvelleInvitation,
+} from '../../src/modules/users/business/invitation.repository';
+import type {
+  FiltreUtilisateurs,
   NouvelUtilisateur,
+  PageUtilisateurs,
   UtilisateurRepository,
 } from '../../src/modules/users/business/utilisateur.repository';
 import { CompteLie } from '../../src/modules/users/data-access/entities/compte-lie.entity';
@@ -79,9 +86,72 @@ export class UtilisateursEnMemoire implements UtilisateurRepository {
   async enregistrer(utilisateur: Utilisateur): Promise<Utilisateur> {
     this.lignes.set(
       utilisateur.id,
-      Object.assign(new Utilisateur(), utilisateur),
+      Object.assign(new Utilisateur(), utilisateur, { modifieLe: new Date() }),
     );
     return utilisateur;
+  }
+
+  async rechercher(filtre: FiltreUtilisateurs): Promise<PageUtilisateurs> {
+    const texte = filtre.recherche?.trim().toLowerCase();
+    const tous = [...this.lignes.values()]
+      .filter((u) =>
+        filtre.statut ? u.statut === filtre.statut : u.statut !== 'SUPPRIME',
+      )
+      .filter((u) => !filtre.roles?.length || filtre.roles.includes(u.role))
+      .filter(
+        (u) =>
+          !texte ||
+          [u.nom, u.prenom, u.email, u.telephone].some((v) =>
+            v?.toLowerCase().includes(texte),
+          ),
+      )
+      .sort((a, b) => b.creeLe.getTime() - a.creeLe.getTime());
+    const debut = (filtre.page - 1) * filtre.taille;
+    return {
+      elements: tous
+        .slice(debut, debut + filtre.taille)
+        .map((u) => Object.assign(new Utilisateur(), u)),
+      total: tous.length,
+    };
+  }
+
+  async compterSuperAdministrateursActifs(): Promise<number> {
+    return [...this.lignes.values()].filter(
+      (u) => u.role === 'SUPER_ADMINISTRATEUR' && u.statut === 'ACTIF',
+    ).length;
+  }
+
+  async existeSuperAdministrateur(): Promise<boolean> {
+    return [...this.lignes.values()].some(
+      (u) => u.role === 'SUPER_ADMINISTRATEUR' && u.statut !== 'SUPPRIME',
+    );
+  }
+}
+
+export class InvitationsEnMemoire implements InvitationRepository {
+  readonly lignes: (NouvelleInvitation & { utiliseeLe: Date | null })[] = [];
+
+  async remplacer(invitation: NouvelleInvitation): Promise<void> {
+    await this.annuler(invitation.utilisateurId);
+    this.lignes.push({ ...invitation, utiliseeLe: null });
+  }
+
+  async consommer(empreinte: string, maintenant: Date): Promise<string | null> {
+    const ligne = this.lignes.find(
+      (i) =>
+        i.empreinte === empreinte &&
+        !i.utiliseeLe &&
+        i.expireLe.getTime() > maintenant.getTime(),
+    );
+    if (!ligne) return null;
+    ligne.utiliseeLe = maintenant;
+    return ligne.utilisateurId;
+  }
+
+  async annuler(utilisateurId: string): Promise<void> {
+    for (let i = this.lignes.length - 1; i >= 0; i--)
+      if (this.lignes[i].utilisateurId === utilisateurId)
+        this.lignes.splice(i, 1);
   }
 }
 
@@ -193,8 +263,27 @@ export class JournalEnMemoire implements JournalSecuriteRepository {
 export class NotificationsCapturees implements NotificationPort {
   readonly envois: NotificationCode[] = [];
 
+  readonly invitations: NotificationInvitation[] = [];
+  /** Simule une panne du service d'e-mail pour les invitations. */
+  echecInvitations = false;
+
   async envoyerCode(notification: NotificationCode): Promise<void> {
     this.envois.push(notification);
+  }
+
+  async envoyerInvitation(invitation: NotificationInvitation): Promise<void> {
+    if (this.echecInvitations) throw new Error('SMTP indisponible');
+    this.invitations.push(invitation);
+  }
+
+  /** Jeton du dernier lien d'activation envoyé à cette adresse. */
+  dernierJetonInvitation(destinataire: string): string {
+    const invitation = [...this.invitations]
+      .reverse()
+      .find((n) => n.destinataire === destinataire);
+    if (!invitation)
+      throw new Error(`Aucune invitation envoyée à ${destinataire}`);
+    return new URL(invitation.lien).hash.replace('#jeton=', '');
   }
 
   dernierCode(destinataire: string, objet: ObjetCode): string {

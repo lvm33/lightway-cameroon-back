@@ -1,14 +1,25 @@
 import type { DataSourceOptions } from 'typeorm';
 import { CompteLie } from '../../modules/users/data-access/entities/compte-lie.entity';
+import { InvitationAdmin } from '../../modules/users/data-access/entities/invitation-admin.entity';
 import { Utilisateur } from '../../modules/users/data-access/entities/utilisateur.entity';
 import { RefreshToken } from '../../modules/tokens/data-access/refresh-token.entity';
 import { JournalSecurite } from '../../modules/security/audit/journal-securite.entity';
 import type { DatabaseConfig } from '../config/app-config';
 import { SchemaInitial1764720000000 } from './migrations/1764720000000-schema-initial';
+import { GestionComptes1764900000000 } from './migrations/1764900000000-gestion-comptes';
 
 /** Listes explicites (pas de motif de fichiers) : le service est empaqueté en un seul fichier. */
-export const ENTITES = [Utilisateur, CompteLie, RefreshToken, JournalSecurite];
-export const MIGRATIONS = [SchemaInitial1764720000000];
+export const ENTITES = [
+  Utilisateur,
+  CompteLie,
+  InvitationAdmin,
+  RefreshToken,
+  JournalSecurite,
+];
+export const MIGRATIONS = [
+  SchemaInitial1764720000000,
+  GestionComptes1764900000000,
+];
 
 /** Options TypeORM : schéma piloté par les migrations, jamais par synchronize. */
 export function optionsBaseDeDonnees(

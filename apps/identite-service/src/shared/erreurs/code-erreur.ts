@@ -66,6 +66,33 @@ export const CODES_ERREUR = {
     titre: 'Accès interdit',
     detail: "Vous n'avez pas les droits nécessaires.",
   },
+  UTILISATEUR_INTROUVABLE: {
+    status: 404,
+    titre: 'Utilisateur introuvable',
+    detail: "Ce compte n'existe pas ou a été supprimé.",
+  },
+  DERNIER_SUPER_ADMINISTRATEUR: {
+    status: 409,
+    titre: 'Dernier super-administrateur',
+    detail:
+      'Le dernier super-administrateur actif ne peut être ni suspendu, ni supprimé, ni rétrogradé.',
+  },
+  ACTION_SUR_SOI: {
+    status: 409,
+    titre: 'Action impossible sur votre compte',
+    detail:
+      'Vous ne pouvez pas suspendre, supprimer ou changer le rôle de votre propre compte.',
+  },
+  TRANSITION_INVALIDE: {
+    status: 409,
+    titre: 'Opération impossible',
+    detail: "Cette opération n'est pas possible dans l'état actuel du compte.",
+  },
+  INVITATION_INVALIDE: {
+    status: 410,
+    titre: "Lien d'activation invalide",
+    detail: "Ce lien d'activation est invalide ou a expiré.",
+  },
   ROUTE_INCONNUE: {
     status: 404,
     titre: 'Route inconnue',

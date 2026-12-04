@@ -6,9 +6,13 @@ import {
   type ConsulOptions,
   ServiceRegistrar,
 } from '@app/consul';
-import { IdentiteServiceModule } from './identite-service.module';
+
+/** Nom de la commande d'exploitation (voir cli/creer-super-administrateur.ts). */
+const COMMANDE_SUPER_ADMIN = 'creer-super-admin';
 
 async function bootstrap() {
+  // Chargés à la demande : le service et la commande déclarent chacun leur source de données.
+  const { IdentiteServiceModule } = await import('./identite-service.module');
   const app = await NestFactory.create<NestExpressApplication>(
     IdentiteServiceModule,
   );
@@ -21,4 +25,13 @@ async function bootstrap() {
   await app.listen(port);
   await app.get(ServiceRegistrar).start();
 }
-void bootstrap();
+// `main creer-super-admin …` exécute la commande d'exploitation au lieu de démarrer le service.
+if (process.argv[2] === COMMANDE_SUPER_ADMIN)
+  void import('./cli/creer-super-administrateur')
+    .then(({ creerSuperAdministrateur }) =>
+      creerSuperAdministrateur(process.argv.slice(3)),
+    )
+    .then((code) => {
+      process.exitCode = code;
+    });
+else void bootstrap();

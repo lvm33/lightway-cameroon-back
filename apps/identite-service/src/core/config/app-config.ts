@@ -33,6 +33,8 @@ export interface AppConfig {
   googleClientIds: string[];
   /** Origines de la plateforme web : leurs réponses passent le jeton de rafraîchissement en cookie. */
   webOrigins: string[];
+  /** Adresse de la plateforme web d'administration (liens d'activation des administrateurs). */
+  webAdminUrl: string;
   /** console : codes affichés dans le journal (développement) ; reel : e-mail et SMS. */
   notification: 'console' | 'reel';
 }
