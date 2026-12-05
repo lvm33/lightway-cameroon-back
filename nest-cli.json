@@ -19,15 +19,6 @@
         "tsConfigPath": "apps/api-gateway/tsconfig.app.json"
       }
     },
-    "auth": {
-      "type": "application",
-      "root": "apps/auth",
-      "entryFile": "main",
-      "sourceRoot": "apps/auth/src",
-      "compilerOptions": {
-        "tsConfigPath": "apps/auth/tsconfig.app.json"
-      }
-    },
     "discovery": {
       "type": "application",
       "root": "apps/discovery",
@@ -53,6 +44,15 @@
       "sourceRoot": "apps/lightway-cameroon-back/src",
       "compilerOptions": {
         "tsConfigPath": "apps/lightway-cameroon-back/tsconfig.app.json"
+      }
+    },
+    "consul": {
+      "type": "library",
+      "root": "libs/consul",
+      "entryFile": "index",
+      "sourceRoot": "libs/consul/src",
+      "compilerOptions": {
+        "tsConfigPath": "libs/consul/tsconfig.lib.json"
       }
     }
   }

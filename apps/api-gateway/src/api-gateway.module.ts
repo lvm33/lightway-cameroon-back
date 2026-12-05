@@ -1,10 +1,30 @@
-import { Module } from '@nestjs/common';
-import { ApiGatewayController } from './api-gateway.controller';
-import { ApiGatewayService } from './api-gateway.service';
+import {
+  type MiddlewareConsumer,
+  Module,
+  type NestModule,
+  RequestMethod,
+} from '@nestjs/common';
+import { ConsulModule } from '@app/consul';
+import { GATEWAY_CONFIG, gatewayConfigFromEnv } from './gateway.config';
+import { ProxyMiddleware } from './proxy.middleware';
 
 @Module({
-  imports: [],
-  controllers: [ApiGatewayController],
-  providers: [ApiGatewayService],
+  imports: [
+    ConsulModule.forRoot({
+      serviceName: 'api-gateway',
+      defaultPort: 3000,
+      tags: ['passerelle'],
+    }),
+  ],
+  providers: [
+    { provide: GATEWAY_CONFIG, useFactory: () => gatewayConfigFromEnv() },
+    ProxyMiddleware,
+  ],
 })
-export class ApiGatewayModule {}
+export class ApiGatewayModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(ProxyMiddleware)
+      .forRoutes({ path: '{*chemin}', method: RequestMethod.ALL });
+  }
+}

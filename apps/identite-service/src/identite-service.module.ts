@@ -1,69 +1,58 @@
-﻿import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { IdentiteServiceController } from './identite-service.controller';
-import { IdentiteServiceService } from './identite-service.service';
-import { PasswordHasherService } from './password/password-hasher.service';
-import { NotificationModule } from './notifications/notification.module';
-import { VerificationModule } from './verification/verification.module';
-import { AuthController } from './auth/auth.controller';
-import { AuthService } from './auth/application/auth.service';
-import { AuthJwksController } from './auth/auth-jwks.controller';
-import { TokenService } from './auth/application/token.service';
-import { SessionService } from './auth/application/session.service';
-import { UsersRepository } from './auth/infrastructure/users.repository';
-import { AccessTokenGuard } from './auth/guards/access-token.guard';
-import { UserEntity } from './database/entities/user.entity';
-import { SessionFamilyEntity } from './database/entities/session-family.entity';
-import { RefreshTokenEntity } from './database/entities/refresh-token.entity';
-import { AccessTokenEntity } from './database/entities/access-token.entity';
-import { PasswordResetOperationEntity } from './database/entities/password-reset-operation.entity';
-import { CreateIdentitySchema1764800000000 } from './database/migrations/1764800000000-CreateIdentitySchema';
+import {
+  type MiddlewareConsumer,
+  Module,
+  type NestModule,
+} from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ConsulModule } from '@app/consul';
+import { CoreModule } from './core/core.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { JwtAuthGuard } from './modules/security/rbac/jwt-auth.guard';
+import { RolesGuard } from './modules/security/rbac/roles.guard';
+import { RedisThrottlerStorage } from './modules/security/rate-limit/redis-throttler.storage';
+import { SecurityModule } from './modules/security/security.module';
+import { TokensModule } from './modules/tokens/tokens.module';
+import { ProblemDetailsFilter } from './shared/http/problem-details.filter';
+import { traceIdMiddleware } from './shared/http/trace-id.middleware';
+import { creerValidationPipe } from './shared/http/validation';
+
+/** Requêtes par minute et par adresse IP, toutes routes confondues (hors sondes de santé). */
+export const LIMITE_GLOBALE = { ttl: 60_000, limit: 120 };
 
 @Module({
   imports: [
-    TypeOrmModule.forRootAsync({
-      useFactory: () => {
-        const url = process.env.DATABASE_URL;
-
-        if (!url) {
-          throw new Error('DATABASE_URL est absente de la configuration.');
-        }
-
-        return {
-          type: 'postgres' as const,
-          url,
-          entities: [
-            UserEntity,
-            SessionFamilyEntity,
-            RefreshTokenEntity,
-            AccessTokenEntity,
-            PasswordResetOperationEntity,
-          ],
-          migrations: [CreateIdentitySchema1764800000000],
-          migrationsRun: true,
-          synchronize: false,
-        };
-      },
+    CoreModule,
+    ThrottlerModule.forRootAsync({
+      imports: [SecurityModule],
+      inject: [RedisThrottlerStorage],
+      useFactory: (storage: RedisThrottlerStorage) => ({
+        throttlers: [{ name: 'default', ...LIMITE_GLOBALE }],
+        storage,
+      }),
     }),
-    TypeOrmModule.forFeature([
-      UserEntity,
-      SessionFamilyEntity,
-      RefreshTokenEntity,
-      AccessTokenEntity,
-      PasswordResetOperationEntity,
-    ]),
-    NotificationModule,
-    VerificationModule,
+    SecurityModule,
+    TokensModule,
+    AuthModule,
+    // /health/live et /health/ready sont fournis par HealthController (sonde PostgreSQL et Redis).
+    ConsulModule.forRoot({
+      serviceName: 'identite-service',
+      defaultPort: 3001,
+      tags: ['identite'],
+      healthController: false,
+    }),
   ],
-  controllers: [IdentiteServiceController, AuthController, AuthJwksController],
   providers: [
-    IdentiteServiceService,
-    PasswordHasherService,
-    AuthService,
-    UsersRepository,
-    TokenService,
-    SessionService,
-    AccessTokenGuard,
+    // Ordre d'exécution : limitation de débit, authentification, rôles.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_FILTER, useClass: ProblemDetailsFilter },
+    { provide: APP_PIPE, useFactory: creerValidationPipe },
   ],
 })
-export class IdentiteServiceModule {}
+export class IdentiteServiceModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(traceIdMiddleware).forRoutes('*path');
+  }
+}

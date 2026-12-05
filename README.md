@@ -31,6 +31,35 @@
 $ npm install
 ```
 
+## Identity and access service
+
+The identity service reads its PostgreSQL and Redis connection settings from environment
+variables. Copy `.env.example` to `.env` for local development, then start the complete
+service stack with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+Clients go through the gateway at `http://localhost:3000`; the identity service itself
+listens on port 3001. Its liveness and readiness probes are `GET /health/live` and
+`GET /health/ready`; readiness checks both PostgreSQL and Redis. The same environment
+variables can be used to run the service outside Docker.
+
+The routes under `/api/v1/auth` follow the contract in
+`apps/identite-service/docs/api/openapi.yaml` (`npm run contract:lint` validates it).
+Database migrations run at startup (`DATABASE_MIGRATIONS_RUN=false` disables this).
+
+- **Signing keys**: access tokens are RS256 JWTs. In production, generate a key with
+  `npm run keys:generate -- <dir> <kid>` and set `JWT_KEYS_DIR` (and optionally
+  `JWT_ACTIVE_KID`). Without `JWT_KEYS_DIR`, development uses a throwaway key.
+  Public keys are published at `GET /.well-known/jwks.json`.
+- **Google sign-in**: set `GOOGLE_CLIENT_IDS` to the OAuth client IDs (web, Android, iOS)
+  whose idTokens are accepted. Only the client ID is needed; never put the client secret
+  in this repository.
+- **Codes**: `NOTIFICATION_ADAPTER=console` prints codes in the log (development only);
+  `reel` sends them by e-mail (SMTP_*) or SMS (SMS_*).
+
 ## Compile and run the project
 
 ```bash
@@ -52,6 +81,9 @@ $ npm run test
 
 # e2e tests
 $ npm run test:e2e
+
+# integration tests (real PostgreSQL and Redis, see DATABASE_* and REDIS_*)
+$ npm run test:integration
 
 # test coverage
 $ npm run test:cov
