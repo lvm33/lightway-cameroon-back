@@ -74,6 +74,19 @@ export function validateEnvironment(
       ['console', 'reel'] as const,
       production ? 'reel' : 'console',
     ),
+    // Lus ici : seules les valeurs validées parviennent au reste du service.
+    smtp: {
+      host: readOptionalString(environment.SMTP_HOST, 'SMTP_HOST'),
+      port: readPort(environment.SMTP_PORT, 'SMTP_PORT', 587),
+      user: readOptionalString(environment.SMTP_USER, 'SMTP_USER'),
+      password: readOptionalString(environment.SMTP_PASSWORD, 'SMTP_PASSWORD'),
+      from: readOptionalString(environment.SMTP_FROM, 'SMTP_FROM'),
+    },
+    sms: {
+      apiUrl: readOptionalString(environment.SMS_API_URL, 'SMS_API_URL'),
+      apiToken: readOptionalString(environment.SMS_API_TOKEN, 'SMS_API_TOKEN'),
+      sender: readString(environment.SMS_SENDER, 'SMS_SENDER', 'LightWay'),
+    },
   };
 
   if (production && !config.jwt.keysDir) {

@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { AppConfig, SmsConfig } from '../../../core/config/app-config';
 import type { NotificationPort } from '../domain/notification.port';
 import type {
   NotificationCode,
@@ -8,8 +10,14 @@ import { creerMessage } from '../templates/notification.templates';
 
 @Injectable()
 export class SmsNotificationAdapter implements NotificationPort {
+  constructor(private readonly config: ConfigService<AppConfig, true>) {}
+
   async envoyerCode(notification: NotificationCode): Promise<void> {
-    const url = process.env.SMS_API_URL;
+    const {
+      apiUrl: url,
+      apiToken,
+      sender,
+    } = this.config.getOrThrow<SmsConfig>('sms');
 
     if (!url) {
       throw new Error('Configuration SMS_API_URL manquante.');
@@ -20,8 +28,8 @@ export class SmsNotificationAdapter implements NotificationPort {
       'Content-Type': 'application/json',
     };
 
-    if (process.env.SMS_API_TOKEN) {
-      headers.Authorization = `Bearer ${process.env.SMS_API_TOKEN}`;
+    if (apiToken) {
+      headers.Authorization = `Bearer ${apiToken}`;
     }
 
     const reponse = await fetch(url, {
@@ -29,7 +37,7 @@ export class SmsNotificationAdapter implements NotificationPort {
       headers,
       body: JSON.stringify({
         to: notification.destinataire,
-        sender: process.env.SMS_SENDER ?? 'LightWay',
+        sender,
         message: message.texte,
       }),
     });

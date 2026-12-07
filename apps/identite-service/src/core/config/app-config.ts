@@ -23,6 +23,23 @@ export interface JwtConfig {
   audience: string;
 }
 
+/** Envoi des e-mails (NOTIFICATION_ADAPTER=reel) ; hôte, utilisateur et mot de passe requis pour envoyer. */
+export interface SmtpConfig {
+  host?: string;
+  port: number;
+  user?: string;
+  password?: string;
+  /** Expéditeur ; par défaut l'utilisateur SMTP. */
+  from?: string;
+}
+
+/** Passerelle SMS HTTP (NOTIFICATION_ADAPTER=reel). */
+export interface SmsConfig {
+  apiUrl?: string;
+  apiToken?: string;
+  sender: string;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -37,4 +54,6 @@ export interface AppConfig {
   webAdminUrl: string;
   /** console : codes affichés dans le journal (développement) ; reel : e-mail et SMS. */
   notification: 'console' | 'reel';
+  smtp: SmtpConfig;
+  sms: SmsConfig;
 }

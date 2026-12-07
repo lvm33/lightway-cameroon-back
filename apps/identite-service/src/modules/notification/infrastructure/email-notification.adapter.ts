@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { createTransport } from 'nodemailer';
+import type { AppConfig, SmtpConfig } from '../../../core/config/app-config';
 import type { NotificationPort } from '../domain/notification.port';
 import type {
   NotificationCode,
@@ -13,6 +15,8 @@ import {
 
 @Injectable()
 export class EmailNotificationAdapter implements NotificationPort {
+  constructor(private readonly config: ConfigService<AppConfig, true>) {}
+
   async envoyerCode(notification: NotificationCode): Promise<void> {
     await this.envoyer(notification.destinataire, creerMessage(notification));
   }
@@ -28,15 +32,13 @@ export class EmailNotificationAdapter implements NotificationPort {
     destinataire: string,
     message: MessageNotification,
   ): Promise<void> {
-    const host = process.env.SMTP_HOST;
-    const user = process.env.SMTP_USER;
-    const password = process.env.SMTP_PASSWORD;
+    const { host, port, user, password, from } =
+      this.config.getOrThrow<SmtpConfig>('smtp');
 
     if (!host || !user || !password) {
       throw new Error('Configuration SMTP incomplète.');
     }
 
-    const port = Number(process.env.SMTP_PORT ?? 587);
     const transporteur = createTransport({
       host,
       port,
@@ -45,7 +47,7 @@ export class EmailNotificationAdapter implements NotificationPort {
     });
 
     await transporteur.sendMail({
-      from: process.env.SMTP_FROM ?? user,
+      from: from ?? user,
       to: destinataire,
       subject: message.sujet,
       text: message.texte,

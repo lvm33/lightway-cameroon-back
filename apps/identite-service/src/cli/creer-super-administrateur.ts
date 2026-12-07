@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import type { INestApplicationContext } from '@nestjs/common';
+import { Logger, type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ErreurMetier } from '../shared/erreurs/erreur-metier';
 import { AmorcageSuperAdministrateurService } from '../modules/users/business/amorcage-super-administrateur.service';
@@ -51,6 +51,8 @@ export async function creerSuperAdministrateur(
     );
     return 1;
   }
+  // Démarrage silencieux, puis journal visible : l'adaptateur console y écrit le lien.
+  Logger.overrideLogger(['log', 'warn', 'error']);
   try {
     const resultat = await app.get(AmorcageSuperAdministrateurService).creer({
       email,

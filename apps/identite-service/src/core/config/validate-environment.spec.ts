@@ -28,6 +28,32 @@ describe('validateEnvironment', () => {
       webOrigins: [],
       webAdminUrl: 'http://localhost:4200',
       notification: 'console',
+      smtp: {
+        host: undefined,
+        port: 587,
+        user: undefined,
+        password: undefined,
+        from: undefined,
+      },
+      sms: { apiUrl: undefined, apiToken: undefined, sender: 'LightWay' },
+    });
+  });
+
+  it('passes the SMTP settings on to the email adapter', () => {
+    expect(
+      validateEnvironment({
+        SMTP_HOST: 'smtp.example.org',
+        SMTP_PORT: '465',
+        SMTP_USER: 'expediteur@example.org',
+        SMTP_PASSWORD: 'secret',
+        SMTP_FROM: 'LightWay <expediteur@example.org>',
+      }).smtp,
+    ).toEqual({
+      host: 'smtp.example.org',
+      port: 465,
+      user: 'expediteur@example.org',
+      password: 'secret',
+      from: 'LightWay <expediteur@example.org>',
     });
   });
 
