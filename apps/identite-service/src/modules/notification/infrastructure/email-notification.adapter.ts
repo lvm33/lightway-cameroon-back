@@ -12,6 +12,8 @@ import {
   creerMessageInvitation,
   type MessageNotification,
 } from '../templates/notification.templates';
+import { CID_LOGO } from '../templates/email.layout';
+import { LOGO_EMAIL_PNG_BASE64 } from '../templates/logo-email';
 
 @Injectable()
 export class EmailNotificationAdapter implements NotificationPort {
@@ -51,6 +53,16 @@ export class EmailNotificationAdapter implements NotificationPort {
       to: destinataire,
       subject: message.sujet,
       text: message.texte,
+      html: message.html,
+      attachments: [
+        {
+          filename: 'lightway.png',
+          content: Buffer.from(LOGO_EMAIL_PNG_BASE64, 'base64'),
+          contentType: 'image/png',
+          cid: CID_LOGO,
+          contentDisposition: 'inline',
+        },
+      ],
     });
   }
 }
