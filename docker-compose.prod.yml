@@ -1,0 +1,59 @@
+# Surcharge de production, à combiner avec docker-compose.yml :
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+#
+# Différences avec le développement :
+# - un seul point d'entrée public : admin-web (nginx), qui relaie aussi /api/ pour les
+#   applications mobiles ; la passerelle, Consul, PostgreSQL et Redis ne sont plus publiés ;
+# - clés de signature JWT persistantes (npm run keys:generate -- secrets/jwt <kid>), montées en
+#   lecture seule, identiques pour toutes les instances du service d'identité ;
+# - envoi réel des codes (SMTP_*, SMS_*) et secrets obligatoires (le démarrage échoue sinon).
+# Le TLS est terminé en amont (répartiteur de charge ou proxy inverse devant admin-web).
+
+services:
+  consul:
+    ports: !reset []
+
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD est obligatoire en production}
+
+  redis:
+    ports: !reset []
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD est obligatoire en production}
+
+  api-gateway:
+    ports: !reset []
+    environment:
+      GATEWAY_CORS_ORIGINS: ${GATEWAY_CORS_ORIGINS:-}
+
+  discovery:
+    ports: !reset []
+
+  identite-service:
+    environment:
+      NODE_ENV: production
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD est obligatoire en production}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD est obligatoire en production}
+      # Proxys de confiance : nginx (admin-web) puis la passerelle ; +1 si un répartiteur précède.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
+      JWT_KEYS_DIR: /run/secrets/jwt
+      JWT_ACTIVE_KID: ${JWT_ACTIVE_KID:-}
+      WEB_CLIENT_ORIGINS: ${WEB_CLIENT_ORIGINS:?WEB_CLIENT_ORIGINS est obligatoire en production}
+      WEB_ADMIN_URL: ${WEB_ADMIN_URL:?WEB_ADMIN_URL (https) est obligatoire en production}
+      NOTIFICATION_ADAPTER: reel
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST est obligatoire en production}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-LightWay <no-reply@lightway.cm>}
+      SMS_API_URL: ${SMS_API_URL:-}
+      SMS_API_TOKEN: ${SMS_API_TOKEN:-}
+      SMS_SENDER: ${SMS_SENDER:-LightWay}
+    volumes:
+      - ${JWT_KEYS_HOST_DIR:-./secrets/jwt}:/run/secrets/jwt:ro
+
+  admin-web:
+    ports: !override
+      - "${ADMIN_WEB_PORT_HOTE:-8080}:8080"
