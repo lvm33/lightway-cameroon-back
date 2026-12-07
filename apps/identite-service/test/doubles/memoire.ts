@@ -98,6 +98,7 @@ export class UtilisateursEnMemoire implements UtilisateurRepository {
         filtre.statut ? u.statut === filtre.statut : u.statut !== 'SUPPRIME',
       )
       .filter((u) => !filtre.roles?.length || filtre.roles.includes(u.role))
+      .filter((u) => !filtre.rolesExclus?.includes(u.role))
       .filter(
         (u) =>
           !texte ||

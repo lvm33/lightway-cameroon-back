@@ -98,7 +98,20 @@ describe('Identité — gestion des comptes /api/v1/users (e2e)', () => {
       .get('/api/v1/users?taille=2')
       .set(avec(jetons.admin))
       .expect(200);
-    expect(res.body).toMatchObject({ total: 3, page: 1, taille: 2 });
+    // Le super-administrateur n'apparaît pas dans la liste d'un administrateur.
+    expect(res.body).toMatchObject({ total: 2, page: 1, taille: 2 });
+    expect(res.body.elements.map((u: { id: string }) => u.id)).not.toContain(
+      ids.super,
+    );
+    const cache = await http()
+      .get(`/api/v1/users/${ids.super}`)
+      .set(avec(jetons.admin))
+      .expect(404);
+    expect(cache.body.code).toBe('UTILISATEUR_INTROUVABLE');
+    await http()
+      .get(`/api/v1/users/${ids.super}`)
+      .set(avec(jetons.super))
+      .expect(200);
     expect(res.body.elements).toHaveLength(2);
     expect(res.body.elements[0]).not.toHaveProperty('motDePasseHash');
 
@@ -207,12 +220,18 @@ describe('Identité — gestion des comptes /api/v1/users (e2e)', () => {
     const modifie = await http()
       .patch(`/api/v1/users/${ids.admin}`)
       .set(avec(jetons.super))
-      .send({ prenom: 'Awa', role: 'SUPER_ADMINISTRATEUR' })
+      .send({ prenom: 'Awa' })
       .expect(200);
     expect(modifie.body).toMatchObject({
       prenom: 'Awa',
-      role: 'SUPER_ADMINISTRATEUR',
+      role: 'ADMINISTRATEUR',
     });
+    const promotion = await http()
+      .patch(`/api/v1/users/${ids.admin}`)
+      .set(avec(jetons.super))
+      .send({ role: 'SUPER_ADMINISTRATEUR' })
+      .expect(409);
+    expect(promotion.body.code).toBe('SUPER_ADMINISTRATEUR_UNIQUE');
 
     const soi = await http()
       .delete(`/api/v1/users/${ids.super}`)

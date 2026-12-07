@@ -57,9 +57,11 @@ tags:
       Gestion des comptes par l'administration (UC-AUTH-10, UC-ADM-08). Tout administrateur
       consulte les comptes et suspend, réactive ou supprime un conducteur. Seul le
       super-administrateur crée un administrateur, change un rôle ou agit sur un compte
-      d'administration (RG-AUTH-07). Le dernier super-administrateur actif ne peut être ni
-      suspendu, ni supprimé, ni rétrogradé (RG-AUTH-08) ; personne n'agit ainsi sur son propre
-      compte. Chaque opération est inscrite au journal de sécurité avec l'ancienne et la
+      d'administration (RG-AUTH-07). La plateforme n'a qu'un super-administrateur
+      (SUPER_ADMINISTRATEUR_UNIQUE) : il ne peut être ni suspendu, ni supprimé, ni rétrogradé
+      (RG-AUTH-08), et personne n'agit ainsi sur son propre compte. Son compte est invisible
+      pour les administrateurs : absent des listes, introuvable (404) pour toute opération.
+      Chaque opération est inscrite au journal de sécurité avec l'ancienne et la
       nouvelle valeur.
   - name: Activation
     description: Activation d'un compte administrateur avec le lien reçu par e-mail.
@@ -498,7 +500,9 @@ paths:
       tags: [Comptes]
       operationId: listerUtilisateurs
       summary: Liste des comptes
-      description: Comptes les plus récents d'abord. Les comptes supprimés n'apparaissent qu'avec statut=SUPPRIME.
+      description: |
+        Comptes les plus récents d'abord. Les comptes supprimés n'apparaissent qu'avec
+        statut=SUPPRIME. Pour un administrateur, le super-administrateur n'y figure jamais.
       security: [{ bearerAuth: [] }]
       parameters:
         - {
@@ -546,7 +550,8 @@ paths:
       description: |
         Crée un compte EN_ATTENTE, sans mot de passe, et envoie un lien d'activation par
         e-mail. Si l'envoi échoue, le compte est conservé (invitationEnvoyee = false) et
-        l'invitation peut être renvoyée.
+        l'invitation peut être renvoyée. Le rôle SUPER_ADMINISTRATEUR est refusé (409
+        SUPER_ADMINISTRATEUR_UNIQUE).
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -563,7 +568,7 @@ paths:
         '401': { $ref: '#/components/responses/NonAuthentifie' }
         '403': { $ref: '#/components/responses/AccesInterdit' }
         '409':
-          description: Adresse déjà utilisée (IDENTIFIANT_EXISTANT).
+          description: Adresse déjà utilisée (IDENTIFIANT_EXISTANT) ou rôle SUPER_ADMINISTRATEUR demandé (SUPER_ADMINISTRATEUR_UNIQUE).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Probleme' }
@@ -575,6 +580,7 @@ paths:
       tags: [Comptes]
       operationId: lireUtilisateur
       summary: Fiche d'un compte
+      description: Le compte du super-administrateur est introuvable (404) pour un administrateur.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -591,7 +597,8 @@ paths:
       summary: Modification d'un compte
       description: |
         Nom, prénom et langue ; rôle d'un compte d'administration (super-administrateur
-        uniquement). Un changement de rôle ferme les sessions du compte.
+        uniquement). Personne n'est promu SUPER_ADMINISTRATEUR (409
+        SUPER_ADMINISTRATEUR_UNIQUE). Un changement de rôle ferme les sessions du compte.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -761,6 +768,7 @@ components:
     Conflit:
       description: |
         Opération impossible : dernier super-administrateur actif (DERNIER_SUPER_ADMINISTRATEUR),
+        second super-administrateur (SUPER_ADMINISTRATEUR_UNIQUE),
         action sur son propre compte (ACTION_SUR_SOI) ou état du compte incompatible
         (TRANSITION_INVALIDE).
       content:
@@ -1148,6 +1156,7 @@ components:
         - ERREUR_INTERNE
         - UTILISATEUR_INTROUVABLE
         - DERNIER_SUPER_ADMINISTRATEUR
+        - SUPER_ADMINISTRATEUR_UNIQUE
         - ACTION_SUR_SOI
         - TRANSITION_INVALIDE
         - INVITATION_INVALIDE

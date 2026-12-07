@@ -48,8 +48,11 @@ const estAdministration = (role: Role) => ROLES_ADMINISTRATION.includes(role);
  * - Tout administrateur consulte les comptes, suspend, réactive et supprime les conducteurs.
  * - Seul le super-administrateur crée un compte administrateur, change un rôle ou agit sur un
  *   autre administrateur (RG-AUTH-07).
- * - Le dernier super-administrateur actif ne peut être ni suspendu, ni supprimé, ni rétrogradé
- *   (RG-AUTH-08), et personne n'agit ainsi sur son propre compte.
+ * - Il n'y a qu'un super-administrateur : les comptes créés ou modifiés ici sont au plus
+ *   administrateurs. Il ne peut être ni suspendu, ni supprimé, ni rétrogradé (RG-AUTH-08), et
+ *   personne n'agit ainsi sur son propre compte.
+ * - Le compte du super-administrateur est invisible pour les administrateurs : absent des
+ *   listes, introuvable (404) en lecture comme pour toute action.
  * Les droits sont relus en base à chaque appel : un jeton d'accès émis avant une suspension ou
  * un changement de rôle ne suffit plus.
  */
@@ -69,13 +72,20 @@ export class GestionComptesService {
     acteurId: string,
     filtre: FiltreUtilisateurs,
   ): Promise<PageUtilisateurs> {
-    await this.acteur(acteurId);
-    return this.utilisateurs.rechercher(filtre);
+    const acteur = await this.acteur(acteurId);
+    if (acteur.role === 'SUPER_ADMINISTRATEUR')
+      return this.utilisateurs.rechercher(filtre);
+    if (filtre.roles?.includes('SUPER_ADMINISTRATEUR'))
+      return { elements: [], total: 0 };
+    return this.utilisateurs.rechercher({
+      ...filtre,
+      rolesExclus: ['SUPER_ADMINISTRATEUR'],
+    });
   }
 
   async lire(acteurId: string, id: string): Promise<Utilisateur> {
-    await this.acteur(acteurId);
-    return this.cible(id);
+    const acteur = await this.acteur(acteurId);
+    return this.cible(acteur, id);
   }
 
   async creerAdministrateur(
@@ -85,6 +95,8 @@ export class GestionComptesService {
   ): Promise<CompteCree> {
     const acteur = await this.acteur(acteurId);
     this.exigerSuperAdministrateur(acteur);
+    if (donnees.role === 'SUPER_ADMINISTRATEUR')
+      throw new ErreurMetier('SUPER_ADMINISTRATEUR_UNIQUE');
     const email = normaliserIdentifiant(donnees.email);
     if (await this.utilisateurs.trouverParIdentifiant(email))
       throw new ErreurMetier('IDENTIFIANT_EXISTANT');
@@ -118,7 +130,7 @@ export class GestionComptesService {
   ): Promise<boolean> {
     const acteur = await this.acteur(acteurId);
     this.exigerSuperAdministrateur(acteur);
-    const cible = await this.cible(id);
+    const cible = await this.cible(acteur, id);
     if (cible.statut !== 'EN_ATTENTE' || !estAdministration(cible.role))
       throw new ErreurMetier('TRANSITION_INVALIDE');
     return this.essayerInviter(cible, acteurId, ip);
@@ -131,7 +143,7 @@ export class GestionComptesService {
     ip: string,
   ): Promise<Utilisateur> {
     const acteur = await this.acteur(acteurId);
-    const cible = await this.cible(id);
+    const cible = await this.cible(acteur, id);
     this.exigerDroitSur(acteur, cible);
 
     const avant = this.instantane(cible);
@@ -140,6 +152,8 @@ export class GestionComptesService {
       if (!estAdministration(cible.role))
         throw new ErreurMetier('TRANSITION_INVALIDE');
       if (acteur.id === cible.id) throw new ErreurMetier('ACTION_SUR_SOI');
+      if (modification.role === 'SUPER_ADMINISTRATEUR')
+        throw new ErreurMetier('SUPER_ADMINISTRATEUR_UNIQUE');
       if (cible.role === 'SUPER_ADMINISTRATEUR')
         await this.exigerAutreSuperAdministrateur(cible);
       cible.role = modification.role;
@@ -211,7 +225,7 @@ export class GestionComptesService {
 
   private async preparerActionSensible(acteurId: string, id: string) {
     const acteur = await this.acteur(acteurId);
-    const cible = await this.cible(id);
+    const cible = await this.cible(acteur, id);
     this.exigerDroitSur(acteur, cible);
     if (acteur.id === cible.id) throw new ErreurMetier('ACTION_SUR_SOI');
     return { acteur, cible };
@@ -263,9 +277,15 @@ export class GestionComptesService {
     return acteur;
   }
 
-  private async cible(id: string): Promise<Utilisateur> {
+  /** Le compte visé ; celui du super-administrateur n'existe pas pour un administrateur. */
+  private async cible(acteur: Utilisateur, id: string): Promise<Utilisateur> {
     const cible = await this.utilisateurs.trouverParId(id);
-    if (!cible || cible.statut === 'SUPPRIME')
+    if (
+      !cible ||
+      cible.statut === 'SUPPRIME' ||
+      (cible.role === 'SUPER_ADMINISTRATEUR' &&
+        acteur.role !== 'SUPER_ADMINISTRATEUR')
+    )
       throw new ErreurMetier('UTILISATEUR_INTROUVABLE');
     return cible;
   }

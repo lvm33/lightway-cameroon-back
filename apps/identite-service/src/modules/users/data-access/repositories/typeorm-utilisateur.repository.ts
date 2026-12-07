@@ -53,6 +53,8 @@ export class TypeOrmUtilisateurRepository implements UtilisateurRepository {
     if (filtre.statut) q.andWhere('u.statut = :statut', filtre);
     else q.andWhere("u.statut <> 'SUPPRIME'");
     if (filtre.roles?.length) q.andWhere('u.role IN (:...roles)', filtre);
+    if (filtre.rolesExclus?.length)
+      q.andWhere('u.role NOT IN (:...rolesExclus)', filtre);
     const texte = filtre.recherche?.trim();
     if (texte) {
       // Les caractères spéciaux de LIKE saisis par l'utilisateur sont cherchés tels quels.

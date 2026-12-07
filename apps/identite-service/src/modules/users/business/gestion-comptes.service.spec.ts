@@ -89,6 +89,24 @@ describe('GestionComptesService', () => {
       ).rejects.toMatchObject({ code: 'ACCES_INTERDIT' });
     });
 
+    it('ne crée jamais un second super-administrateur', async () => {
+      await expect(
+        ctx.comptes.creerAdministrateur(
+          superAdmin.id,
+          {
+            nom: 'Abena',
+            prenom: 'Joël',
+            email: 'joel@lightway.cm',
+            role: 'SUPER_ADMINISTRATEUR',
+          },
+          IP,
+        ),
+      ).rejects.toMatchObject({ code: 'SUPER_ADMINISTRATEUR_UNIQUE' });
+      expect(
+        await ctx.utilisateurs.trouverParIdentifiant('joel@lightway.cm'),
+      ).toBeNull();
+    });
+
     it('refuse une adresse déjà utilisée', async () => {
       await expect(
         ctx.comptes.creerAdministrateur(
@@ -192,7 +210,7 @@ describe('GestionComptesService', () => {
   describe('consultation', () => {
     it('liste, filtre et recherche sans montrer les comptes supprimés', async () => {
       const page = await ctx.comptes.lister(admin.id, { page: 1, taille: 20 });
-      expect(page.total).toBe(3);
+      expect(page.total).toBe(2);
       const admins = await ctx.comptes.lister(admin.id, {
         roles: ['ADMINISTRATEUR'],
         page: 1,
@@ -209,12 +227,44 @@ describe('GestionComptesService', () => {
       await ctx.comptes.supprimer(admin.id, conducteur.id, IP);
       expect(
         (await ctx.comptes.lister(admin.id, { page: 1, taille: 20 })).total,
-      ).toBe(2);
+      ).toBe(1);
       await expect(
         ctx.comptes.lire(admin.id, conducteur.id),
       ).rejects.toMatchObject({
         code: 'UTILISATEUR_INTROUVABLE',
       });
+    });
+
+    it('cache le super-administrateur aux administrateurs', async () => {
+      const ids = async (acteurId: string, roles?: Role[]) =>
+        (
+          await ctx.comptes.lister(acteurId, { roles, page: 1, taille: 20 })
+        ).elements.map((u) => u.id);
+      expect(await ids(admin.id)).not.toContain(superAdmin.id);
+      expect(await ids(admin.id, ['SUPER_ADMINISTRATEUR'])).toEqual([]);
+      expect(
+        await ctx.comptes.lister(admin.id, {
+          recherche: 'super',
+          page: 1,
+          taille: 20,
+        }),
+      ).toMatchObject({ elements: [], total: 0 });
+      for (const action of [
+        () => ctx.comptes.lire(admin.id, superAdmin.id),
+        () => ctx.comptes.modifier(admin.id, superAdmin.id, { nom: 'X' }, IP),
+        () => ctx.comptes.suspendre(admin.id, superAdmin.id, 'x', IP),
+        () => ctx.comptes.reactiver(admin.id, superAdmin.id, IP),
+        () => ctx.comptes.supprimer(admin.id, superAdmin.id, IP),
+      ])
+        await expect(action()).rejects.toMatchObject({
+          code: 'UTILISATEUR_INTROUVABLE',
+        });
+
+      // Le super-administrateur voit tous les comptes, y compris le sien.
+      expect(await ids(superAdmin.id)).toContain(superAdmin.id);
+      expect((await ctx.comptes.lire(superAdmin.id, superAdmin.id)).id).toBe(
+        superAdmin.id,
+      );
     });
 
     it('refuse un conducteur ou un administrateur suspendu', async () => {
@@ -263,8 +313,13 @@ describe('GestionComptesService', () => {
     });
 
     it('un administrateur ne touche pas aux comptes d’administration', async () => {
+      const collegue = await compte(
+        ctx,
+        'collegue@lightway.cm',
+        'ADMINISTRATEUR',
+      );
       await expect(
-        ctx.comptes.suspendre(admin.id, superAdmin.id, 'x', IP),
+        ctx.comptes.suspendre(admin.id, collegue.id, 'x', IP),
       ).rejects.toMatchObject({ code: 'ACCES_INTERDIT' });
       await expect(
         ctx.comptes.modifier(admin.id, admin.id, { nom: 'Autre' }, IP),
@@ -272,44 +327,39 @@ describe('GestionComptesService', () => {
     });
 
     it('personne ne suspend ni ne supprime son propre compte', async () => {
-      const autre = await compte(
-        ctx,
-        'second@lightway.cm',
-        'SUPER_ADMINISTRATEUR',
-      );
       await expect(
-        ctx.comptes.suspendre(autre.id, autre.id, 'test', IP),
+        ctx.comptes.suspendre(superAdmin.id, superAdmin.id, 'test', IP),
       ).rejects.toMatchObject({ code: 'ACTION_SUR_SOI' });
       await expect(
-        ctx.comptes.supprimer(autre.id, autre.id, IP),
+        ctx.comptes.supprimer(superAdmin.id, superAdmin.id, IP),
       ).rejects.toMatchObject({
         code: 'ACTION_SUR_SOI',
       });
     });
 
+    it('ne promeut personne super-administrateur', async () => {
+      await expect(
+        ctx.comptes.modifier(
+          superAdmin.id,
+          admin.id,
+          { role: 'SUPER_ADMINISTRATEUR' },
+          IP,
+        ),
+      ).rejects.toMatchObject({ code: 'SUPER_ADMINISTRATEUR_UNIQUE' });
+      expect((await ctx.utilisateurs.trouverParId(admin.id))?.role).toBe(
+        'ADMINISTRATEUR',
+      );
+    });
+
     it('protège le dernier super-administrateur actif, même face à deux demandes simultanées', async () => {
+      // Données antérieures à l'unicité : deux super-administrateurs actifs.
       const second = await compte(
         ctx,
         'second@lightway.cm',
         'SUPER_ADMINISTRATEUR',
       );
-      // Avec deux super-administrateurs actifs, l'un peut rétrograder l'autre.
-      const retrograde = await ctx.comptes.modifier(
-        second.id,
-        superAdmin.id,
-        { role: 'ADMINISTRATEUR' },
-        IP,
-      );
-      expect(retrograde.role).toBe('ADMINISTRATEUR');
-      await ctx.comptes.modifier(
-        second.id,
-        superAdmin.id,
-        { role: 'SUPER_ADMINISTRATEUR' },
-        IP,
-      );
-
       // Simule une demande concurrente qui a déjà retiré l'autre super-administrateur.
-      jest
+      const compteur = jest
         .spyOn(ctx.utilisateurs, 'compterSuperAdministrateursActifs')
         .mockResolvedValue(1);
       for (const action of [
@@ -329,6 +379,16 @@ describe('GestionComptesService', () => {
       expect((await ctx.utilisateurs.trouverParId(superAdmin.id))?.statut).toBe(
         'ACTIF',
       );
+
+      // Sans concurrence, l'un rétrograde l'autre : il n'en reste qu'un.
+      compteur.mockRestore();
+      const retrograde = await ctx.comptes.modifier(
+        second.id,
+        superAdmin.id,
+        { role: 'ADMINISTRATEUR' },
+        IP,
+      );
+      expect(retrograde.role).toBe('ADMINISTRATEUR');
     });
 
     it('personne ne change son propre rôle', async () => {
@@ -362,21 +422,27 @@ describe('GestionComptesService', () => {
     });
 
     it('journalise les valeurs avant et après une modification et ferme les sessions au changement de rôle', async () => {
+      // Données antérieures à l'unicité : un second super-administrateur, que l'on rétrograde.
+      const second = await compte(
+        ctx,
+        'second@lightway.cm',
+        'SUPER_ADMINISTRATEUR',
+      );
       await ctx.tokens.emettre(
-        { id: admin.id, role: 'ADMINISTRATEUR' },
+        { id: second.id, role: 'SUPER_ADMINISTRATEUR' },
         'Chrome',
       );
       await ctx.comptes.modifier(
         superAdmin.id,
-        admin.id,
-        { prenom: 'Awa', role: 'SUPER_ADMINISTRATEUR' },
+        second.id,
+        { prenom: 'Awa', role: 'ADMINISTRATEUR' },
         IP,
       );
       expect(ctx.journalRepo.entrees.at(-1)).toMatchObject({
         evenement: 'COMPTE_MODIFIE',
         details: {
-          avant: { prenom: 'admin', role: 'ADMINISTRATEUR' },
-          apres: { prenom: 'Awa', role: 'SUPER_ADMINISTRATEUR' },
+          avant: { prenom: 'second', role: 'SUPER_ADMINISTRATEUR' },
+          apres: { prenom: 'Awa', role: 'ADMINISTRATEUR' },
         },
       });
       expect(

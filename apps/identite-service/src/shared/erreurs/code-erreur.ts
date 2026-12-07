@@ -77,6 +77,12 @@ export const CODES_ERREUR = {
     detail:
       'Le dernier super-administrateur actif ne peut être ni suspendu, ni supprimé, ni rétrogradé.',
   },
+  SUPER_ADMINISTRATEUR_UNIQUE: {
+    status: 409,
+    titre: 'Super-administrateur unique',
+    detail:
+      "La plateforme n'a qu'un super-administrateur : un nouveau compte ou un changement de rôle ne peut donner qu'un administrateur.",
+  },
   ACTION_SUR_SOI: {
     status: 409,
     titre: 'Action impossible sur votre compte',

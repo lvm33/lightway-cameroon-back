@@ -20,6 +20,8 @@ export interface NouvelUtilisateur {
 
 export interface FiltreUtilisateurs {
   roles?: Role[];
+  /** Rôles écartés du résultat (le super-administrateur, pour un administrateur). */
+  rolesExclus?: Role[];
   /** Sans statut, les comptes supprimés sont exclus. */
   statut?: StatutCompte;
   /** Recherche partielle, sans casse, sur nom, prénom, e-mail et téléphone. */
