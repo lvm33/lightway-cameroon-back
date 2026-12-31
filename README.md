@@ -31,6 +31,29 @@
 $ npm install
 ```
 
+## Docker
+
+Each microservice has its own image, built from the monorepo root:
+
+| Service            | Dockerfile                         | Port | Published (dev)        |
+| ------------------ | ---------------------------------- | ---- | ---------------------- |
+| `api-gateway`      | `apps/api-gateway/Dockerfile`      | 3000 | `localhost:3000`       |
+| `identite-service` | `apps/identite-service/Dockerfile` | 3001 | no (behind gateway)    |
+| `discovery`        | `apps/discovery/Dockerfile`        | 3002 | `127.0.0.1:3002`       |
+| `admin-web`        | front repo `lightway-front/Dockerfile` | 8080 | `localhost:8080`   |
+
+`docker-compose.yml` runs the whole platform with Consul, PostgreSQL (host port 5433) and
+Redis. The admin web image is built from `../lightway-cameroon-front/lightway-front`
+(override with `ADMIN_WEB_CONTEXT`); its nginx forwards `/api/` to the gateway.
+
+```bash
+docker compose up --build -d
+# first super-administrator (the activation link is printed in the output)
+docker compose exec identite-service node dist/main.js creer-super-admin --email <email> --prenom <prénom> --nom <nom>
+# production: persistent JWT keys in ./secrets/jwt, real notifications, single public entry point
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+```
+
 ## Identity and access service
 
 The identity service reads its PostgreSQL and Redis connection settings from environment

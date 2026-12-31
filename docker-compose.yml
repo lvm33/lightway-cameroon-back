@@ -1,62 +1,142 @@
-# Socle des microservices : registre Consul, passerelle, discovery, identité, PostgreSQL et Redis.
-#   docker compose up --build
-#   docker compose up --build --scale identite-service=2   (répartition entre deux instances)
-# Interface Consul : http://localhost:8500 — passerelle : http://localhost:3000
+# Plateforme LightWay en microservices (développement local).
+#
+#   docker compose up --build -d
+#   docker compose up --build -d --scale identite-service=2   (deux instances derrière la passerelle)
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d   (production)
+#
+# Points d'accès (machine hôte) :
+#   administration web  http://localhost:8080   (relaie /api/ vers la passerelle)
+#   passerelle d'API     http://localhost:3000   (applications mobiles)
+#   registre Consul      http://localhost:8500
+#
+#   admin-web (nginx) ──▶ api-gateway ──▶ identite-service ──▶ PostgreSQL, Redis
+#                              │                 │
+#                              ▼ résolution      ▼ enregistrement
+#                          ┌─────────────────────────┐
+#                          │          Consul         │ ◀── discovery (supervision)
+#                          └─────────────────────────┘
+#
+# Les valeurs viennent du fichier .env (voir .env.example) ; chacune a un défaut de développement.
+# L'administration web se construit depuis le dépôt lightway-cameroon-front, cloné à côté de
+# celui-ci (sinon : ADMIN_WEB_CONTEXT=<chemin>/lightway-front).
 
 name: lightway
+
+x-service: &service
+  init: true
+  restart: unless-stopped
+  networks: [lightway]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
 
 x-consul-env: &consul-env
   CONSUL_URL: http://consul:8500
   CONSUL_TOKEN: ${CONSUL_TOKEN:-}
+  # Adresse IPv4 du conteneur, annoncée à Consul (permet plusieurs instances d'un service).
+  SERVICE_ADDRESS: auto
 
 services:
+  # ---------- Infrastructure ----------
   consul:
+    <<: *service
     image: hashicorp/consul:2.1
     command: agent -server -bootstrap-expect=1 -ui -client=0.0.0.0 -node=consul-1 -data-dir=/consul/data
     ports:
       # Interface et API sans ACL : jamais exposées hors de la machine.
-      - "127.0.0.1:8500:8500"
+      - "127.0.0.1:${CONSUL_PORT_HOTE:-8500}:8500"
     volumes:
       - consul-data:/consul/data
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8500/v1/status/leader | grep -q ':'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
+  postgres:
+    <<: *service
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-postgres}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-postgres}
+      POSTGRES_DB: ${DATABASE_NAME:-lightway_identity}
+    ports:
+      # 5433 par défaut : 5432 est souvent pris par un PostgreSQL installé sur la machine.
+      - "127.0.0.1:${POSTGRES_PORT_HOTE:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    command:
+      - sh
+      - -c
+      - 'if [ -n "$$REDIS_PASSWORD" ]; then exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"; else exec redis-server --appendonly yes; fi'
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${REDIS_PORT_HOTE:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'if [ -n "$$REDIS_PASSWORD" ]; then redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping; else redis-cli ping; fi'
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ---------- Microservices ----------
   api-gateway:
+    <<: *service
+    image: lightway/api-gateway:${TAG:-dev}
     build:
       context: .
-      args: { APP: api-gateway }
+      dockerfile: apps/api-gateway/Dockerfile
     environment:
       <<: *consul-env
       PORT: 3000
-      SERVICE_ADDRESS: auto
-      GATEWAY_CORS_ORIGINS: ${GATEWAY_CORS_ORIGINS:-http://localhost:5173,http://localhost:8081}
+      GATEWAY_CORS_ORIGINS: ${GATEWAY_CORS_ORIGINS:-http://localhost:4200,http://localhost:5173,http://localhost:8081}
       GATEWAY_UPSTREAM_TIMEOUT_MS: ${GATEWAY_UPSTREAM_TIMEOUT_MS:-30000}
     ports:
-      - "3000:3000"
-    depends_on: [consul]
-    restart: unless-stopped
+      - "${GATEWAY_PORT_HOTE:-3000}:3000"
+    depends_on:
+      consul:
+        condition: service_healthy
 
   discovery:
+    <<: *service
+    image: lightway/discovery:${TAG:-dev}
     build:
       context: .
-      args: { APP: discovery }
+      dockerfile: apps/discovery/Dockerfile
     environment:
       <<: *consul-env
       PORT: 3002
-      SERVICE_ADDRESS: auto
     ports:
       # API interne de supervision : réservée à la machine hôte.
-      - "127.0.0.1:3002:3002"
-    depends_on: [consul]
-    restart: unless-stopped
+      - "127.0.0.1:${DISCOVERY_PORT_HOTE:-3002}:3002"
+    depends_on:
+      consul:
+        condition: service_healthy
 
   identite-service:
+    <<: *service
+    image: lightway/identite-service:${TAG:-dev}
     build:
       context: .
-      args: { APP: identite-service }
+      dockerfile: apps/identite-service/Dockerfile
     environment:
       <<: *consul-env
+      # L'image est en production par défaut ; ici : clé JWT éphémère, codes dans le journal.
+      NODE_ENV: development
       PORT: 3001
-      SERVICE_ADDRESS: auto
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_USER: ${DATABASE_USER:-postgres}
@@ -65,10 +145,19 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-    # Pas de port publié : on passe par la passerelle.
+      # Proxys de confiance devant le service : la passerelle.
+      TRUST_PROXY_HOPS: 1
+      JWT_ISSUER: ${JWT_ISSUER:-lightway-identite}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lightway-api}
+      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+      # Origines du client web en conteneur (8080) et du serveur de développement Angular (4200).
+      WEB_CLIENT_ORIGINS: http://localhost:8080,http://localhost:4200
+      WEB_ADMIN_URL: http://localhost:8080
+      NOTIFICATION_ADAPTER: console
+    # Aucun port publié : les clients passent par la passerelle.
     depends_on:
       consul:
-        condition: service_started
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
@@ -78,50 +167,27 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:3001/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        - "fetch('http://127.0.0.1:3001/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
       interval: 10s
       timeout: 3s
-      start_period: 20s
+      start_period: 30s
       retries: 3
-    restart: unless-stopped
 
-  postgres:
-    image: postgres:16-alpine
+  # ---------- Client web ----------
+  admin-web:
+    <<: *service
+    image: lightway/admin-web:${TAG:-dev}
+    build:
+      context: ${ADMIN_WEB_CONTEXT:-../lightway-cameroon-front/lightway-front}
     environment:
-      POSTGRES_USER: ${DATABASE_USER:-postgres}
-      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-postgres}
-      POSTGRES_DB: ${DATABASE_NAME:-lightway_identity}
+      API_GATEWAY_URL: http://api-gateway:3000
     ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      - "${ADMIN_WEB_PORT_HOTE:-8080}:8080"
+    depends_on: [api-gateway]
 
-  redis:
-    image: redis:7-alpine
-    command:
-      - sh
-      - -c
-      - 'if [ -n "$$REDIS_PASSWORD" ]; then exec redis-server --requirepass "$$REDIS_PASSWORD"; else exec redis-server; fi'
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - 'if [ -n "$$REDIS_PASSWORD" ]; then redis-cli -a "$$REDIS_PASSWORD" ping; else redis-cli ping; fi'
-      interval: 5s
-      timeout: 3s
-      retries: 10
+networks:
+  lightway:
+    name: lightway
 
 volumes:
   consul-data:

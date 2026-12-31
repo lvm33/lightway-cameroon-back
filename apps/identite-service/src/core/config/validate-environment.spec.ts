@@ -26,7 +26,34 @@ describe('validateEnvironment', () => {
       },
       googleClientIds: [],
       webOrigins: [],
+      webAdminUrl: 'http://localhost:4200',
       notification: 'console',
+      smtp: {
+        host: undefined,
+        port: 587,
+        user: undefined,
+        password: undefined,
+        from: undefined,
+      },
+      sms: { apiUrl: undefined, apiToken: undefined, sender: 'LightWay' },
+    });
+  });
+
+  it('passes the SMTP settings on to the email adapter', () => {
+    expect(
+      validateEnvironment({
+        SMTP_HOST: 'smtp.example.org',
+        SMTP_PORT: '465',
+        SMTP_USER: 'expediteur@example.org',
+        SMTP_PASSWORD: 'secret',
+        SMTP_FROM: 'LightWay <expediteur@example.org>',
+      }).smtp,
+    ).toEqual({
+      host: 'smtp.example.org',
+      port: 465,
+      user: 'expediteur@example.org',
+      password: 'secret',
+      from: 'LightWay <expediteur@example.org>',
     });
   });
 
@@ -70,5 +97,18 @@ describe('validateEnvironment', () => {
         NOTIFICATION_ADAPTER: 'console',
       }),
     ).toThrow('NOTIFICATION_ADAPTER=console is not allowed');
+    expect(() =>
+      validateEnvironment({
+        NODE_ENV: 'production',
+        JWT_KEYS_DIR: '/run/secrets/jwt',
+        WEB_ADMIN_URL: 'http://admin.lightway.cm',
+      }),
+    ).toThrow('WEB_ADMIN_URL must use https in production');
+  });
+
+  it('refuses an admin URL that is not http(s)', () => {
+    expect(() =>
+      validateEnvironment({ WEB_ADMIN_URL: 'javascript:alert(1)' }),
+    ).toThrow('WEB_ADMIN_URL must be an http(s) URL');
   });
 });

@@ -23,6 +23,7 @@ import { REDIS_CLIENT, RedisService } from '../../src/core/redis/redis.service';
           jwt: { issuer: 'lightway-identite', audience: 'lightway-api' },
           googleClientIds: ['client-test.apps.googleusercontent.com'],
           webOrigins: ['https://admin.lightway.test'],
+          webAdminUrl: 'https://admin.lightway.test',
           notification: 'console',
         }),
       ],

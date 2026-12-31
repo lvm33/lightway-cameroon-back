@@ -1,11 +1,16 @@
+# Contexte des images : seuls package*.json, nest-cli.json, tsconfig*, libs/ et apps/<service>/ servent.
 .git
-.venv
+.github
+.vscode
 node_modules
 **/node_modules
 dist
 coverage
 *.log
+*.tsbuildinfo
+# Secrets : jamais dans une image (clés JWT montées en volume en production).
+secrets
 .env
 .env.*
 !.env.example
-*.tsbuildinfo
+docker-compose*.yml
