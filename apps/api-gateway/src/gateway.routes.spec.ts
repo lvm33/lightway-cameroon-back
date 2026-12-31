@@ -1,4 +1,4 @@
-import { matchRoute } from './gateway.routes';
+import { GATEWAY_ROUTES, matchRoute } from './gateway.routes';
 
 describe('matchRoute', () => {
   const routes = [
@@ -22,4 +22,10 @@ describe('matchRoute', () => {
       expect(matchRoute(path, routes)).toBeUndefined();
     },
   );
+
+  it('envoie les itinéraires au service de conduite', () => {
+    expect(
+      matchRoute('/api/v1/conduite/itineraires', GATEWAY_ROUTES)?.service,
+    ).toBe('conduite-service');
+  });
 });

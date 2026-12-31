@@ -79,3 +79,4 @@ jobs:
           npx nest build api-gateway
           npx nest build discovery
           npx nest build identite-service
+          npx nest build conduite-service

@@ -19,6 +19,15 @@
         "tsConfigPath": "apps/api-gateway/tsconfig.app.json"
       }
     },
+    "conduite-service": {
+      "type": "application",
+      "root": "apps/conduite-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/conduite-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/conduite-service/tsconfig.app.json"
+      }
+    },
     "discovery": {
       "type": "application",
       "root": "apps/discovery",

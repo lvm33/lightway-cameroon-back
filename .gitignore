@@ -20,6 +20,9 @@ lerna-debug.log*
 
 # Tests
 /coverage
+
+# Graphe de routage OSRM (scripts/preparer-osrm.sh)
+/infra/osrm
 /.nyc_output
 
 # IDEs and editors

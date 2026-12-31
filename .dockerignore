@@ -6,6 +6,7 @@ node_modules
 **/node_modules
 dist
 coverage
+infra
 *.log
 *.tsbuildinfo
 # Secrets : jamais dans une image (clés JWT montées en volume en production).

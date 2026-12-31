@@ -40,7 +40,16 @@ Each microservice has its own image, built from the monorepo root:
 | `api-gateway`      | `apps/api-gateway/Dockerfile`      | 3000 | `localhost:3000`       |
 | `identite-service` | `apps/identite-service/Dockerfile` | 3001 | no (behind gateway)    |
 | `discovery`        | `apps/discovery/Dockerfile`        | 3002 | `127.0.0.1:3002`       |
+| `conduite-service` | `apps/conduite-service/Dockerfile` | 3003 | no (behind gateway)    |
 | `admin-web`        | front repo `lightway-front/Dockerfile` | 8080 | `localhost:8080`   |
+
+`conduite-service` computes routes with OSRM. Prepare the Cameroon road graph once, then start
+OSRM with its profile (without it, route requests answer 503 `MOTEUR_ROUTAGE_INDISPONIBLE`):
+
+```bash
+sh scripts/preparer-osrm.sh
+docker compose --profile routage up -d
+```
 
 `docker-compose.yml` runs the whole platform with Consul, PostgreSQL (host port 5433) and
 Redis. The admin web image is built from `../lightway-cameroon-front/lightway-front`
@@ -70,7 +79,8 @@ listens on port 3001. Its liveness and readiness probes are `GET /health/live` a
 variables can be used to run the service outside Docker.
 
 The routes under `/api/v1/auth` follow the contract in
-`apps/identite-service/docs/api/openapi.yaml` (`npm run contract:lint` validates it).
+`apps/identite-service/docs/api/openapi.yaml` and `apps/conduite-service/docs/api/openapi.yaml`
+(`npm run contract:lint` validates them).
 Database migrations run at startup (`DATABASE_MIGRATIONS_RUN=false` disables this).
 
 - **Signing keys**: access tokens are RS256 JWTs. In production, generate a key with

@@ -1,0 +1,280 @@
+{
+ "code": "Ok",
+ "routes": [
+  {
+   "distance": 240627,
+   "duration": 10453.4,
+   "geometry": "_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI",
+   "legs": [
+    {
+     "steps": [
+      {
+       "distance": 42.7,
+       "name": "Rue 1.014",
+       "maneuver": {
+        "type": "depart",
+        "modifier": "right",
+        "location": [
+         11.517542,
+         3.866375
+        ]
+       }
+      },
+      {
+       "distance": 107.5,
+       "name": "Avenue du Pdt El Hadj Ahmadou Ahidjo",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "right",
+        "location": [
+         11.517189,
+         3.866221
+        ]
+       }
+      },
+      {
+       "distance": 37.6,
+       "name": "",
+       "maneuver": {
+        "type": "roundabout",
+        "modifier": "slight right",
+        "exit": 3,
+        "location": [
+         11.516847,
+         3.867124
+        ]
+       }
+      },
+      {
+       "distance": 23.9,
+       "name": "",
+       "maneuver": {
+        "type": "exit roundabout",
+        "modifier": "slight right",
+        "exit": 3,
+        "location": [
+         11.516652,
+         3.867146
+        ]
+       }
+      },
+      {
+       "distance": 128,
+       "name": "Rue 1.016",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "straight",
+        "location": [
+         11.516509,
+         3.866985
+        ]
+       }
+      },
+      {
+       "distance": 78.8,
+       "name": "Rue 3.006",
+       "maneuver": {
+        "type": "rotary",
+        "modifier": "right",
+        "exit": 2,
+        "location": [
+         11.515512,
+         3.866433
+        ]
+       }
+      },
+      {
+       "distance": 190.8,
+       "name": "Rue 3.006",
+       "maneuver": {
+        "type": "exit rotary",
+        "modifier": "right",
+        "exit": 2,
+        "location": [
+         11.514989,
+         3.866331
+        ]
+       }
+      },
+      {
+       "distance": 37.8,
+       "name": "",
+       "ref": "P11",
+       "maneuver": {
+        "type": "rotary",
+        "modifier": "right",
+        "exit": 2,
+        "location": [
+         11.51339,
+         3.86646
+        ]
+       }
+      },
+      {
+       "distance": 126.8,
+       "name": "",
+       "ref": "P11",
+       "maneuver": {
+        "type": "exit rotary",
+        "modifier": "right",
+        "exit": 2,
+        "location": [
+         11.513134,
+         3.866601
+        ]
+       }
+      },
+      {
+       "distance": 54.7,
+       "name": "",
+       "maneuver": {
+        "type": "rotary",
+        "modifier": "right",
+        "exit": 3,
+        "location": [
+         11.51247,
+         3.867526
+        ]
+       }
+      },
+      {
+       "distance": 42.5,
+       "name": "",
+       "maneuver": {
+        "type": "exit rotary",
+        "modifier": "right",
+        "exit": 3,
+        "location": [
+         11.512224,
+         3.867685
+        ]
+       }
+      },
+      {
+       "distance": 1565.6,
+       "name": "Boulevard Rodolph Manga Bell",
+       "ref": "P11",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "straight",
+        "location": [
+         11.511889,
+         3.86787
+        ]
+       }
+      },
+      {
+       "distance": 1288.7,
+       "name": "Autoroute de l'Aviation",
+       "maneuver": {
+        "type": "merge",
+        "modifier": "slight left",
+        "location": [
+         9.720921,
+         4.026127
+        ]
+       }
+      },
+      {
+       "distance": 45.5,
+       "name": "",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "left",
+        "location": [
+         9.725934,
+         4.036449
+        ]
+       }
+      },
+      {
+       "distance": 1579.1,
+       "name": "Boulevard des Nations Unies",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "straight",
+        "location": [
+         9.725886,
+         4.036755
+        ]
+       }
+      },
+      {
+       "distance": 605.1,
+       "name": "Route Camp Yabassi",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "slight right",
+        "location": [
+         9.711993,
+         4.037187
+        ]
+       }
+      },
+      {
+       "distance": 99.9,
+       "name": "",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "left",
+        "location": [
+         9.709939,
+         4.042135
+        ]
+       }
+      },
+      {
+       "distance": 86.8,
+       "name": "Rue 2.727",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "right",
+        "location": [
+         9.70904,
+         4.042112
+        ]
+       }
+      },
+      {
+       "distance": 330.4,
+       "name": "Boulevard de l'Unité",
+       "ref": "P14",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "left",
+        "location": [
+         9.709037,
+         4.042897
+        ]
+       }
+      },
+      {
+       "distance": 933.5,
+       "name": "Avenue du Docteur Jamot (N° 1.407)",
+       "maneuver": {
+        "type": "turn",
+        "modifier": "right",
+        "location": [
+         9.706203,
+         4.042941
+        ]
+       }
+      },
+      {
+       "distance": 0,
+       "name": "Avenue du Docteur Jamot (N° 1.407)",
+       "maneuver": {
+        "type": "arrive",
+        "modifier": "left",
+        "location": [
+         9.70476,
+         4.051
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

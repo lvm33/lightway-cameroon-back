@@ -41,7 +41,17 @@ services:
   consul:
     <<: *service
     image: hashicorp/consul:2.1
-    command: agent -server -bootstrap-expect=1 -ui -client=0.0.0.0 -node=consul-1 -data-dir=/consul/data
+    # server_rejoin_age_max : par défaut 7 jours, Consul refuse alors de redémarrer après
+    # une longue pause de la pile de développement. Porté à un an.
+    command:
+      - agent
+      - -server
+      - -bootstrap-expect=1
+      - -ui
+      - -client=0.0.0.0
+      - -node=consul-1
+      - -data-dir=/consul/data
+      - -hcl=server_rejoin_age_max = "8760h"
     ports:
       # Interface et API sans ACL : jamais exposées hors de la machine.
       - "127.0.0.1:${CONSUL_PORT_HOTE:-8500}:8500"
@@ -172,6 +182,37 @@ services:
       timeout: 3s
       start_period: 30s
       retries: 3
+
+  conduite-service:
+    <<: *service
+    image: lightway/conduite-service:${TAG:-dev}
+    build:
+      context: .
+      dockerfile: apps/conduite-service/Dockerfile
+    environment:
+      <<: *consul-env
+      PORT: 3003
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      TRUST_PROXY_HOPS: 1
+      OSRM_URL: ${OSRM_URL_CONTENEUR:-http://osrm:5000}
+    # Sans OSRM, le service démarre et répond 503 MOTEUR_ROUTAGE_INDISPONIBLE.
+    depends_on:
+      consul:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Moteur de routage : docker compose --profile routage up -d
+  # Demande le graphe du Cameroun, préparé une fois par scripts/preparer-osrm.sh.
+  osrm:
+    <<: *service
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    profiles: [routage]
+    command: osrm-routed --algorithm mld /data/cameroon.osrm
+    volumes:
+      - ./infra/osrm:/data:ro
 
   # ---------- Client web ----------
   admin-web:

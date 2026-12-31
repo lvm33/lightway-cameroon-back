@@ -13,6 +13,8 @@ export const GATEWAY_ROUTES: GatewayRoute[] = [
   { prefix: '/api/v1/auth', service: 'identite-service' },
   { prefix: '/api/v1/users', service: 'identite-service' },
   { prefix: '/.well-known/jwks.json', service: 'identite-service' },
+  // Microservice « Conduite » (contrat conduite-service/docs/api/openapi.yaml).
+  { prefix: '/api/v1/conduite', service: 'conduite-service' },
 ];
 
 /** Route dont le préfixe correspond au chemin (préfixe le plus long d'abord), ou undefined. */

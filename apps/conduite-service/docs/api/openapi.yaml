@@ -1,0 +1,171 @@
+openapi: 3.1.0
+
+info:
+  title: LightWay Cameroon – API de conduite
+  version: 1.0.0
+  summary: Contrat de l'API du microservice « Conduite ».
+  description: |
+    Source : cahier de conception du service de conduite, sections 2.2.3 et 6.1.5.
+    Positions en WGS 84 (degrés décimaux), distances en mètres, durées en secondes.
+    Erreurs au format « Problem Details » (RFC 9457). Les positions reçues ne sont pas journalisées.
+  contact:
+    name: Équipe LightWay Cameroon
+  license:
+    name: Propriétaire – usage réservé au projet LightWay Cameroon
+    identifier: LicenseRef-LightWay-Proprietaire
+
+servers:
+  - url: '{baseUrl}'
+    variables:
+      baseUrl:
+        default: http://localhost:3000
+
+tags:
+  - name: Itinéraires
+    description: Calcul au départ et recalcul en cours de navigation.
+
+paths:
+  /api/v1/conduite/itineraires:
+    post:
+      tags: [Itinéraires]
+      operationId: calculerItineraire
+      summary: Calculer un itinéraire et ses variantes
+      description: |
+        Route publique, disponible en mode invité. Lors d'un recalcul, l'application envoie le
+        cap du véhicule pour que le nouvel itinéraire parte dans son sens de marche.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CalculItineraire' }
+      responses:
+        '200':
+          description: Itinéraires calculés, conservés 30 minutes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItinerairesCalcules' }
+        '400': { $ref: '#/components/responses/Probleme' }
+        '422': { $ref: '#/components/responses/Probleme' }
+        '429': { $ref: '#/components/responses/Probleme' }
+        '503': { $ref: '#/components/responses/Probleme' }
+
+components:
+  responses:
+    Probleme:
+      description: Erreur métier ; voir le champ `code`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Probleme' }
+
+  schemas:
+    Position:
+      type: object
+      additionalProperties: false
+      required: [lat, lon]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+
+    CalculItineraire:
+      type: object
+      additionalProperties: false
+      required: [origine, destination]
+      properties:
+        origine: { $ref: '#/components/schemas/Position' }
+        destination: { $ref: '#/components/schemas/Position' }
+        cap: { type: number, minimum: 0, maximum: 359 }
+        alternatives: { type: boolean, default: true }
+        eviterPeages: { type: boolean, default: false }
+
+    ItinerairesCalcules:
+      type: object
+      required: [id, itineraires]
+      properties:
+        id: { type: string, format: uuid }
+        itineraires:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Itineraire' }
+
+    Itineraire:
+      type: object
+      required: [variante, polyline6, distanceM, dureeS, etapes, peages, limites]
+      properties:
+        variante: { type: integer, minimum: 0 }
+        polyline6:
+          type: string
+          description: Géométrie encodée, 6 décimales.
+        distanceM: { type: number }
+        dureeS: { type: number }
+        etapes:
+          type: array
+          items: { $ref: '#/components/schemas/Etape' }
+        peages:
+          type: integer
+          description: Tronçons à péage traversés, d'après OpenStreetMap.
+        limites:
+          type: array
+          description: Limitations connues ; vide si elles ne le sont pas.
+          items:
+            type: object
+            required: [debutM, finM, vitesseKmh]
+            properties:
+              debutM: { type: number }
+              finM: { type: number }
+              vitesseKmh: { type: number }
+
+    Etape:
+      type: object
+      required: [type, instruction, distanceM, position]
+      properties:
+        type:
+          type: string
+          enum: [DEPART, TOURNER, CONTINUER, ROND_POINT, SORTIE, INSERTION, DEMI_TOUR, ARRIVEE]
+        modificateur:
+          type: string
+          enum:
+            - GAUCHE
+            - LEGEREMENT_GAUCHE
+            - FORTEMENT_GAUCHE
+            - DROITE
+            - LEGEREMENT_DROITE
+            - FORTEMENT_DROITE
+            - TOUT_DROIT
+        instruction: { type: string, example: Tournez à droite }
+        nomRoute: { type: string, example: N3 }
+        distanceM:
+          type: number
+          description: Distance parcourue après la manœuvre, jusqu'à la suivante.
+        position: { $ref: '#/components/schemas/Position' }
+
+    CodeErreur:
+      type: string
+      enum:
+        - VALIDATION
+        - HORS_ZONE_COUVERTE
+        - AUCUN_ITINERAIRE
+        - MOTEUR_ROUTAGE_INDISPONIBLE
+        - TROP_DE_TENTATIVES
+        - ROUTE_INCONNUE
+        - ERREUR_INTERNE
+
+    Probleme:
+      type: object
+      required: [type, title, status, code, traceId]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        code: { $ref: '#/components/schemas/CodeErreur' }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        traceId: { type: string }
+        erreurs:
+          type: array
+          items:
+            type: object
+            required: [champ, message]
+            properties:
+              champ: { type: string }
+              message: { type: string }
