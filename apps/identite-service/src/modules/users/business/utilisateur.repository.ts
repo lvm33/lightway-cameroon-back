@@ -14,6 +14,7 @@ export interface NouvelUtilisateur {
   emailVerifie?: boolean;
   conditionsAccepteesLe?: Date | null;
   consentementLocalisation?: boolean;
+  consentementLocalisationLe?: Date | null;
   /** Français si absent. */
   langue?: Langue;
 }

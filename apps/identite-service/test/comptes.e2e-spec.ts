@@ -13,12 +13,14 @@ import { JOURNAL_SECURITE_REPOSITORY } from '../src/modules/security/audit/journ
 import { REFRESH_TOKEN_REPOSITORY } from '../src/modules/tokens/business/refresh-token.repository';
 import { TokenService } from '../src/modules/tokens/business/token.service';
 import { COMPTE_LIE_REPOSITORY } from '../src/modules/users/business/compte-lie.repository';
+import { FAVORI_LIEU_REPOSITORY } from '../src/modules/users/business/favori-lieu.repository';
 import { INVITATION_REPOSITORY } from '../src/modules/users/business/invitation.repository';
 import type { Role } from '../src/modules/users/business/utilisateur';
 import { UTILISATEUR_REPOSITORY } from '../src/modules/users/business/utilisateur.repository';
 import { CoreTestModule } from './doubles/core-test.module';
 import {
   ComptesLiesEnMemoire,
+  FavorisEnMemoire,
   FauxGoogle,
   InvitationsEnMemoire,
   JournalEnMemoire,
@@ -31,6 +33,7 @@ describe('Identité — gestion des comptes /api/v1/users (e2e)', () => {
   let app: INestApplication<App>;
   let notifications: NotificationsCapturees;
   let utilisateurs: UtilisateursEnMemoire;
+  let favoris: FavorisEnMemoire;
   let jetons: Record<'super' | 'admin' | 'conducteur', string>;
   let ids: Record<'super' | 'admin' | 'conducteur', string>;
 
@@ -53,6 +56,7 @@ describe('Identité — gestion des comptes /api/v1/users (e2e)', () => {
 
   beforeEach(async () => {
     utilisateurs = new UtilisateursEnMemoire();
+    favoris = new FavorisEnMemoire();
     notifications = new NotificationsCapturees();
     const moduleRef = await Test.createTestingModule({
       imports: [IdentiteServiceModule],
@@ -63,6 +67,8 @@ describe('Identité — gestion des comptes /api/v1/users (e2e)', () => {
       .useValue(utilisateurs)
       .overrideProvider(COMPTE_LIE_REPOSITORY)
       .useValue(new ComptesLiesEnMemoire(utilisateurs))
+      .overrideProvider(FAVORI_LIEU_REPOSITORY)
+      .useValue(favoris)
       .overrideProvider(REFRESH_TOKEN_REPOSITORY)
       .useValue(new RefreshTokensEnMemoire())
       .overrideProvider(JOURNAL_SECURITE_REPOSITORY)
@@ -92,6 +98,53 @@ describe('Identité — gestion des comptes /api/v1/users (e2e)', () => {
 
   const http = () => request(app.getHttpServer());
   const avec = (jeton: string) => ({ Authorization: `Bearer ${jeton}` });
+
+  it('protège les favoris par rôle et isole les données du conducteur authentifié', async () => {
+    const entree = {
+      placeId: 'here:place:bonapriso',
+      customName: 'Maison',
+      name: 'Bonapriso',
+      address: 'Douala, Cameroun',
+      coordinates: { latitude: 4.03, longitude: 9.7 },
+    };
+
+    await http().get('/api/v1/users/me/favorites').expect(401);
+    await http()
+      .get('/api/v1/users/me/favorites')
+      .set(avec(jetons.admin))
+      .expect(403);
+
+    const ajoute = await http()
+      .post('/api/v1/users/me/favorites')
+      .set(avec(jetons.conducteur))
+      .send(entree)
+      .expect(201);
+    expect(ajoute.body).toMatchObject({
+      placeId: entree.placeId,
+      customName: 'Maison',
+      coordinates: entree.coordinates,
+    });
+
+    const autreConducteur = await compte('autre@exemple.cm', 'CONDUCTEUR');
+    await http()
+      .get('/api/v1/users/me/favorites')
+      .set(avec(autreConducteur.jeton))
+      .expect(200)
+      .expect(({ body }) => expect(body.favorites).toEqual([]));
+    const refuse = await http()
+      .patch(`/api/v1/users/me/favorites/${ajoute.body.id}`)
+      .set(avec(autreConducteur.jeton))
+      .send({ customName: 'Intrus' })
+      .expect(404);
+    expect(refuse.body.code).toBe('FAVORI_INTROUVABLE');
+
+    await http()
+      .patch(`/api/v1/users/me/favorites/${ajoute.body.id}`)
+      .set(avec(jetons.conducteur))
+      .send({ customName: 'Bureau' })
+      .expect(200)
+      .expect(({ body }) => expect(body.customName).toBe('Bureau'));
+  });
 
   it('liste les comptes avec pagination, filtres et recherche', async () => {
     const res = await http()

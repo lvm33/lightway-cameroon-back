@@ -71,6 +71,16 @@ export const CODES_ERREUR = {
     titre: 'Utilisateur introuvable',
     detail: "Ce compte n'existe pas ou a été supprimé.",
   },
+  FAVORI_INTROUVABLE: {
+    status: 404,
+    titre: 'Favori introuvable',
+    detail: "Ce favori n'existe pas ou ne vous appartient pas.",
+  },
+  FAVORI_DEJA_ENREGISTRE: {
+    status: 409,
+    titre: 'Favori déjà enregistré',
+    detail: 'Ce lieu figure déjà dans vos favoris.',
+  },
   DERNIER_SUPER_ADMINISTRATEUR: {
     status: 409,
     titre: 'Dernier super-administrateur',

@@ -20,6 +20,10 @@ import type {
 } from '../../src/modules/tokens/business/refresh-token.repository';
 import { RefreshToken } from '../../src/modules/tokens/data-access/refresh-token.entity';
 import type { CompteLieRepository } from '../../src/modules/users/business/compte-lie.repository';
+import type {
+  FavoriLieuRepository,
+  NouveauFavoriLieu,
+} from '../../src/modules/users/business/favori-lieu.repository';
 import type { Fournisseur } from '../../src/modules/users/business/utilisateur';
 import type {
   InvitationRepository,
@@ -32,6 +36,7 @@ import type {
   UtilisateurRepository,
 } from '../../src/modules/users/business/utilisateur.repository';
 import { CompteLie } from '../../src/modules/users/data-access/entities/compte-lie.entity';
+import { FavoriLieu } from '../../src/modules/users/data-access/entities/favori-lieu.entity';
 import { Utilisateur } from '../../src/modules/users/data-access/entities/utilisateur.entity';
 
 /** Doublures en mémoire des dépôts : même contrat que les implémentations TypeORM. */
@@ -74,7 +79,9 @@ export class UtilisateursEnMemoire implements UtilisateurRepository {
       langue: d.langue ?? 'fr',
       conditionsAccepteesLe: d.conditionsAccepteesLe ?? null,
       consentementLocalisation: d.consentementLocalisation ?? false,
-      consentementLocalisationLe: null,
+      consentementLocalisationLe:
+        d.consentementLocalisationLe ??
+        (d.consentementLocalisation ? maintenant : null),
       derniereConnexion: null,
       creeLe: maintenant,
       modifieLe: maintenant,
@@ -188,6 +195,70 @@ export class ComptesLiesEnMemoire implements CompteLieRepository {
     });
     this.lignes.push(c);
     return c;
+  }
+}
+
+export class FavorisEnMemoire implements FavoriLieuRepository {
+  readonly lignes: FavoriLieu[] = [];
+
+  async listerParUtilisateur(utilisateurId: string): Promise<FavoriLieu[]> {
+    return this.lignes
+      .filter((favori) => favori.utilisateurId === utilisateurId)
+      .map((favori) => Object.assign(new FavoriLieu(), favori));
+  }
+
+  async trouverParUtilisateurEtLieu(
+    utilisateurId: string,
+    placeId: string,
+  ): Promise<FavoriLieu | null> {
+    const favori = this.lignes.find(
+      (ligne) =>
+        ligne.utilisateurId === utilisateurId && ligne.placeId === placeId,
+    );
+    return favori ? Object.assign(new FavoriLieu(), favori) : null;
+  }
+
+  async trouverParIdEtUtilisateur(
+    id: string,
+    utilisateurId: string,
+  ): Promise<FavoriLieu | null> {
+    const favori = this.lignes.find(
+      (ligne) => ligne.id === id && ligne.utilisateurId === utilisateurId,
+    );
+    return favori ? Object.assign(new FavoriLieu(), favori) : null;
+  }
+
+  async supprimerParIdEtUtilisateur(
+    id: string,
+    utilisateurId: string,
+  ): Promise<boolean> {
+    const index = this.lignes.findIndex(
+      (favori) => favori.id === id && favori.utilisateurId === utilisateurId,
+    );
+    if (index < 0) return false;
+    this.lignes.splice(index, 1);
+    return true;
+  }
+
+  async creer(donnees: NouveauFavoriLieu): Promise<FavoriLieu> {
+    const now = new Date();
+    const favori = Object.assign(new FavoriLieu(), {
+      id: randomUUID(),
+      ...donnees,
+      creeLe: now,
+      modifieLe: now,
+    });
+    this.lignes.push(favori);
+    return Object.assign(new FavoriLieu(), favori);
+  }
+
+  async enregistrer(favori: FavoriLieu): Promise<FavoriLieu> {
+    const updated = Object.assign(new FavoriLieu(), favori, {
+      modifieLe: new Date(),
+    });
+    const index = this.lignes.findIndex((ligne) => ligne.id === favori.id);
+    this.lignes[index] = updated;
+    return Object.assign(new FavoriLieu(), updated);
   }
 }
 

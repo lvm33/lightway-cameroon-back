@@ -5,15 +5,20 @@ import { TypeOrmJournalSecuriteRepository } from '../../src/modules/security/aud
 import { RefreshToken } from '../../src/modules/tokens/data-access/refresh-token.entity';
 import { TypeOrmRefreshTokenRepository } from '../../src/modules/tokens/data-access/typeorm-refresh-token.repository';
 import { CompteLie } from '../../src/modules/users/data-access/entities/compte-lie.entity';
+import { FavoriLieu } from '../../src/modules/users/data-access/entities/favori-lieu.entity';
 import { Utilisateur } from '../../src/modules/users/data-access/entities/utilisateur.entity';
 import { TypeOrmCompteLieRepository } from '../../src/modules/users/data-access/repositories/typeorm-compte-lie.repository';
+import { TypeOrmFavoriLieuRepository } from '../../src/modules/users/data-access/repositories/typeorm-favori-lieu.repository';
 import { TypeOrmUtilisateurRepository } from '../../src/modules/users/data-access/repositories/typeorm-utilisateur.repository';
+import { FavorisService } from '../../src/modules/users/business/favoris.service';
 import { ouvrirBaseDeTest } from './base-de-donnees';
 
 describe('Dépôts TypeORM sur PostgreSQL (intégration)', () => {
   let source: DataSource;
   let utilisateurs: TypeOrmUtilisateurRepository;
   let comptes: TypeOrmCompteLieRepository;
+  let favoris: TypeOrmFavoriLieuRepository;
+  let gestionFavoris: FavorisService;
   let jetons: TypeOrmRefreshTokenRepository;
   let journal: TypeOrmJournalSecuriteRepository;
 
@@ -23,6 +28,10 @@ describe('Dépôts TypeORM sur PostgreSQL (intégration)', () => {
       source.getRepository(Utilisateur),
     );
     comptes = new TypeOrmCompteLieRepository(source.getRepository(CompteLie));
+    favoris = new TypeOrmFavoriLieuRepository(
+      source.getRepository(FavoriLieu),
+    );
+    gestionFavoris = new FavorisService(favoris);
     jetons = new TypeOrmRefreshTokenRepository(
       source.getRepository(RefreshToken),
     );
@@ -89,6 +98,50 @@ describe('Dépôts TypeORM sur PostgreSQL (intégration)', () => {
       fournisseur: 'GOOGLE',
       idFournisseur: 'sub-1',
       email: 'a@exemple.cm',
+    });
+
+    it('persiste les favoris, les recharge et limite les modifications au propriétaire', async () => {
+      const proprietaire = await nouveau('proprietaire@exemple.cm');
+      const autreUtilisateur = await nouveau('autre@exemple.cm');
+      const favori = await gestionFavoris.ajouter(proprietaire.id, {
+        placeId: 'here:place:bonapriso',
+        customName: 'Maison',
+        name: 'Bonapriso',
+        address: 'Douala, Cameroun',
+        coordinates: { latitude: 4.03, longitude: 9.7 },
+        category: 'quartier',
+      });
+
+      const depotRecharge = new TypeOrmFavoriLieuRepository(
+        source.getRepository(FavoriLieu),
+      );
+      const favorisRecharges = await depotRecharge.listerParUtilisateur(
+        proprietaire.id,
+      );
+      expect(favorisRecharges).toHaveLength(1);
+      expect(favorisRecharges[0]).toMatchObject({
+        id: favori.id,
+        placeId: 'here:place:bonapriso',
+        customName: 'Maison',
+        utilisateurId: proprietaire.id,
+        latitude: 4.03,
+        longitude: 9.7,
+      });
+      await expect(
+        gestionFavoris.renommer(autreUtilisateur.id, favori.id, 'Volé'),
+      ).rejects.toMatchObject({ code: 'FAVORI_INTROUVABLE' });
+      await expect(
+        gestionFavoris.renommer(proprietaire.id, favori.id, 'Bureau'),
+      ).resolves.toMatchObject({ customName: 'Bureau' });
+      await expect(
+        gestionFavoris.ajouter(proprietaire.id, {
+          placeId: 'here:place:bonapriso',
+          customName: 'Autre nom',
+          name: 'Bonapriso',
+          address: 'Douala, Cameroun',
+          coordinates: { latitude: 4.03, longitude: 9.7 },
+        }),
+      ).rejects.toMatchObject({ code: 'FAVORI_DEJA_ENREGISTRE' });
     });
     expect((await comptes.trouver('GOOGLE', 'sub-1'))?.utilisateur?.id).toBe(
       u.id,

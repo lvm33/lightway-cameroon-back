@@ -100,6 +100,9 @@ export class AuthService {
       statut: 'EN_ATTENTE',
       conditionsAccepteesLe: maintenant,
       consentementLocalisation: donnees.consentementLocalisation,
+      consentementLocalisationLe: donnees.consentementLocalisation
+        ? maintenant
+        : null,
       langue: donnees.langue ?? 'fr',
     });
     await this.codes.creerCode(

@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+# Service de recherche de lieux et de distances routières.
+# Contexte de construction : racine du monorepo.
+#   docker build -f apps/conduite-service/Dockerfile -t lightway/conduite-service .
+
+ARG NODE_VERSION=24
+
+FROM node:${NODE_VERSION}-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
+
+FROM node:${NODE_VERSION}-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY nest-cli.json tsconfig.json tsconfig.build.json ./
+COPY libs ./libs
+COPY apps/conduite-service ./apps/conduite-service
+RUN npx nest build conduite-service
+
+FROM node:${NODE_VERSION}-alpine
+WORKDIR /app
+ENV NODE_ENV=production PORT=3003
+COPY package.json ./
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=build /app/dist/apps/conduite-service ./dist
+USER node
+EXPOSE 3003
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+CMD ["node", "dist/main.js"]

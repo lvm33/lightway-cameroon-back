@@ -63,6 +63,8 @@ tags:
       pour les administrateurs : absent des listes, introuvable (404) pour toute opération.
       Chaque opération est inscrite au journal de sécurité avec l'ancienne et la
       nouvelle valeur.
+  - name: Confidentialité
+    description: Consultation et modification du consentement du conducteur courant.
   - name: Activation
     description: Activation d'un compte administrateur avec le lien reçu par e-mail.
   - name: Clés publiques
@@ -706,6 +708,129 @@ paths:
         '404': { $ref: '#/components/responses/Introuvable' }
         '409': { $ref: '#/components/responses/Conflit' }
 
+  /api/v1/users/me/location-consent:
+    get:
+      tags: [Confidentialité]
+      operationId: lireConsentementLocalisation
+      summary: Lire le consentement de localisation du conducteur courant
+      description: Retourne uniquement le consentement du sujet du jeton Bearer.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: État enregistré du consentement.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EtatConsentementLocalisation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+    patch:
+      tags: [Confidentialité]
+      operationId: definirConsentementLocalisation
+      summary: Enregistrer ou retirer le consentement de localisation
+      description: |
+        Enregistre le choix explicite du conducteur courant. Le refus efface l'horodatage
+        d'acceptation. Cette route ne demande ni ne vérifie la permission système et ne lit
+        aucune position.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModifierConsentementLocalisationDto' }
+      responses:
+        '200':
+          description: Choix enregistré.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EtatConsentementLocalisation' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+
+  /api/v1/users/me/favorites:
+    get:
+      tags: [Favoris]
+      operationId: listerFavoris
+      summary: Lister les lieux favoris du conducteur courant
+      description: Les favoris retournés appartiennent exclusivement au sujet du jeton Bearer.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Liste des favoris enregistrés.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FavorisLieuDto' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+    post:
+      tags: [Favoris]
+      operationId: ajouterFavori
+      summary: Enregistrer un lieu favori
+      description: Le propriétaire est déduit du sujet du jeton Bearer.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AjouterFavoriDto' }
+      responses:
+        '201':
+          description: Favori enregistré.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FavoriLieuDtoItem' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '409': { $ref: '#/components/responses/Conflit' }
+
+  /api/v1/users/me/favorites/{id}:
+    delete:
+      tags: [Favoris]
+      operationId: supprimerFavori
+      summary: Supprimer un lieu favori du conducteur courant
+      description: La suppression ne peut viser qu'un favori appartenant au sujet du jeton Bearer.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Favori supprimé.
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+    patch:
+      tags: [Favoris]
+      operationId: renommerFavori
+      summary: Renommer un lieu favori du conducteur courant
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenommerFavoriDto' }
+      responses:
+        '200':
+          description: Nom personnalisé mis à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FavoriLieuDtoItem' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/NonAuthentifie' }
+        '403': { $ref: '#/components/responses/AccesInterdit' }
+        '404': { $ref: '#/components/responses/Introuvable' }
+
   /.well-known/jwks.json:
     get:
       tags: [Clés publiques]
@@ -770,13 +895,14 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Probleme' }
     Introuvable:
-      description: Compte inexistant ou supprimé (UTILISATEUR_INTROUVABLE).
+      description: Compte ou favori inexistant (UTILISATEUR_INTROUVABLE, FAVORI_INTROUVABLE).
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Probleme' }
     Conflit:
       description: |
-        Opération impossible : dernier super-administrateur actif (DERNIER_SUPER_ADMINISTRATEUR),
+        Opération impossible : lieu favori déjà enregistré (FAVORI_DEJA_ENREGISTRE),
+        dernier super-administrateur actif (DERNIER_SUPER_ADMINISTRATEUR),
         second super-administrateur (SUPER_ADMINISTRATEUR_UNIQUE),
         action sur son propre compte (ACTION_SUR_SOI) ou état du compte incompatible
         (TRANSITION_INVALIDE).
@@ -882,8 +1008,78 @@ components:
           description: Acceptation des conditions d'utilisation (obligatoire).
         consentementLocalisation:
           type: boolean
-          description: Consentement à l'utilisation de la localisation.
+          description: Consentement explicite à l'utilisation de la localisation.
         langue: { $ref: '#/components/schemas/Langue' }
+
+    ModifierConsentementLocalisationDto:
+      type: object
+      required: [consentementLocalisation]
+      additionalProperties: false
+      properties:
+        consentementLocalisation:
+          type: boolean
+          description: Choix explicite du conducteur concernant l'accès à la localisation.
+
+    EtatConsentementLocalisation:
+      type: object
+      required: [consentementLocalisation, consentementLocalisationLe]
+      additionalProperties: false
+      properties:
+        consentementLocalisation:
+          type: boolean
+        consentementLocalisationLe:
+          type: [string, 'null']
+          format: date-time
+
+    CoordonneesFavori:
+      type: object
+      required: [latitude, longitude]
+      additionalProperties: false
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+
+    AjouterFavoriDto:
+      type: object
+      required: [placeId, customName, name, address, coordinates]
+      additionalProperties: false
+      properties:
+        placeId: { type: string, minLength: 1, maxLength: 255 }
+        customName: { type: string, minLength: 1, maxLength: 60 }
+        name: { type: string, minLength: 1, maxLength: 250 }
+        address: { type: string, minLength: 1, maxLength: 500 }
+        coordinates: { $ref: '#/components/schemas/CoordonneesFavori' }
+        category: { type: string, minLength: 1, maxLength: 100 }
+
+    RenommerFavoriDto:
+      type: object
+      required: [customName]
+      additionalProperties: false
+      properties:
+        customName: { type: string, minLength: 1, maxLength: 60 }
+
+    FavoriLieuDtoItem:
+      type: object
+      required: [id, placeId, customName, name, address, coordinates, category, createdAt]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        placeId: { type: string }
+        customName: { type: string }
+        name: { type: string }
+        address: { type: string }
+        coordinates: { $ref: '#/components/schemas/CoordonneesFavori' }
+        category: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+
+    FavorisLieuDto:
+      type: object
+      required: [favorites]
+      additionalProperties: false
+      properties:
+        favorites:
+          type: array
+          items: { $ref: '#/components/schemas/FavoriLieuDtoItem' }
 
     VerificationDto:
       type: object

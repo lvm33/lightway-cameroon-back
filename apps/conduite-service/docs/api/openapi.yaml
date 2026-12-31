@@ -1,0 +1,299 @@
+openapi: 3.1.0
+info:
+  title: LightWay Conduite API
+  version: 1.0.0
+  license:
+    name: LightWay proprietary
+    identifier: LicenseRef-LightWay-Proprietary
+  description: Recherche de lieux et de destinations pour le parcours conducteur.
+servers:
+  - url: https://api.lightway.cm
+paths:
+  /api/v1/conduite/lieux/recherche:
+    get:
+      operationId: rechercherLieux
+      summary: Rechercher des lieux pour sélectionner le point de départ
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 250
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+            default: 10
+      responses:
+        '200':
+          description: Résultats de recherche; une liste vide signifie aucun lieu trouvé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceSearchResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+        '504':
+          $ref: '#/components/responses/Problem'
+  /api/v1/conduite/destinations/recherche:
+    post:
+      operationId: rechercherDestinations
+      summary: Rechercher des destinations et leur distance routière
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DestinationSearchRequest'
+      responses:
+        '200':
+          description: Destinations ordonnées par distance routière croissante.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DestinationSearchResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+        '504':
+          $ref: '#/components/responses/Problem'
+  /api/v1/conduite/lieux/categorie/recherche:
+    post:
+      operationId: rechercherLieuxUtiles
+      summary: Rechercher des lieux utiles autour du point de référence
+      description: |
+        Recherche les lieux de la catégorie HERE demandée au Cameroun, puis classe les
+        résultats selon leur distance routière depuis le point de référence fourni.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsefulPlaceSearchRequest'
+      responses:
+        '200':
+          description: Résultats classés par distance routière croissante.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsefulPlaceSearchResponse'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+        '504':
+          $ref: '#/components/responses/Problem'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Coordinates:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+    PlaceCandidate:
+      type: object
+      additionalProperties: false
+      required: [name, address, coordinates]
+      properties:
+        placeId:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Identifiant fourni par HERE, requis pour enregistrer ce lieu en favori.
+        name:
+          type: string
+          minLength: 1
+        address:
+          type: string
+          minLength: 1
+        category:
+          type: string
+        coordinates:
+          $ref: '#/components/schemas/Coordinates'
+    DestinationCandidate:
+      type: object
+      additionalProperties: false
+      required: [name, address, coordinates, distanceMeters]
+      properties:
+        placeId:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Identifiant fourni par HERE, requis pour enregistrer ce lieu en favori.
+        name:
+          type: string
+          minLength: 1
+        address:
+          type: string
+          minLength: 1
+        category:
+          type: string
+        coordinates:
+          $ref: '#/components/schemas/Coordinates'
+        distanceMeters:
+          type: integer
+          minimum: 0
+    PlaceSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [results]
+      properties:
+        results:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/PlaceCandidate'
+        spellingSuggestion:
+          type: string
+    DestinationSearchRequest:
+      type: object
+      additionalProperties: false
+      required: [query, origin]
+      properties:
+        query:
+          type: string
+          minLength: 3
+          maxLength: 250
+        origin:
+          $ref: '#/components/schemas/Coordinates'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 10
+    DestinationSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [results, unroutableCount]
+      properties:
+        results:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/DestinationCandidate'
+        spellingSuggestion:
+          type: string
+        unroutableCount:
+          type: integer
+          minimum: 0
+    UsefulPlaceCategory:
+      type: string
+      enum: [fuel_station, hotel, hospital, rescue_station, toll]
+      description: |
+        Catégories mappées vers les catégories HERE : station-service, hôtel/motel,
+        hôpital, services ambulanciers (poste de secours) et péage.
+    UsefulPlaceSearchRequest:
+      type: object
+      additionalProperties: false
+      required: [category, origin]
+      properties:
+        category:
+          $ref: '#/components/schemas/UsefulPlaceCategory'
+        origin:
+          $ref: '#/components/schemas/Coordinates'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 10
+    UsefulPlaceCandidate:
+      type: object
+      additionalProperties: false
+      required: [name, category, coordinates, distanceMeters]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        category:
+          $ref: '#/components/schemas/UsefulPlaceCategory'
+        address:
+          type: string
+          minLength: 1
+        coordinates:
+          $ref: '#/components/schemas/Coordinates'
+        distanceMeters:
+          type: integer
+          minimum: 0
+    UsefulPlaceSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [results, unroutableCount]
+      properties:
+        results:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/UsefulPlaceCandidate'
+        unroutableCount:
+          type: integer
+          minimum: 0
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, detail]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        detail:
+          type: string
+        traceId:
+          type: string
+  responses:
+    Problem:
+      description: Erreur de validation, d’authentification, de quota ou de fournisseur.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

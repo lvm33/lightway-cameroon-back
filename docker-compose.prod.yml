@@ -54,6 +54,13 @@ services:
     volumes:
       - ${JWT_KEYS_HOST_DIR:-./secrets/jwt}:/run/secrets/jwt:ro
 
+  conduite-service:
+    environment:
+      NODE_ENV: production
+      IDENTITY_JWKS_URL: http://identite-service:3001/.well-known/jwks.json
+      HERE_API_KEY: ${HERE_API_KEY:?HERE_API_KEY est obligatoire pour conduite-service en production}
+      HERE_TIMEOUT_MS: ${HERE_TIMEOUT_MS:-20000}
+
   admin-web:
     ports: !override
       - "${ADMIN_WEB_PORT_HOTE:-8080}:8080"

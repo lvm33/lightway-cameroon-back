@@ -12,6 +12,7 @@ export const GATEWAY_ROUTES: GatewayRoute[] = [
   // Microservice « Identité et accès » (contrat identite-service/docs/api/openapi.yaml).
   { prefix: '/api/v1/auth', service: 'identite-service' },
   { prefix: '/api/v1/users', service: 'identite-service' },
+  { prefix: '/api/v1/conduite', service: 'conduite-service' },
   { prefix: '/.well-known/jwks.json', service: 'identite-service' },
 ];
 
