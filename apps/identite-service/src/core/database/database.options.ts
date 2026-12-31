@@ -8,6 +8,7 @@ import type { DatabaseConfig } from '../config/app-config';
 import { SchemaInitial1764720000000 } from './migrations/1764720000000-schema-initial';
 import { GestionComptes1764900000000 } from './migrations/1764900000000-gestion-comptes';
 import { SuperAdministrateurUnique1765100000000 } from './migrations/1765100000000-super-administrateur-unique';
+import { EchecSecondFacteur1767200000000 } from './migrations/1767200000000-echec-second-facteur';
 
 /** Listes explicites (pas de motif de fichiers) : le service est empaqueté en un seul fichier. */
 export const ENTITES = [
@@ -21,6 +22,7 @@ export const MIGRATIONS = [
   SchemaInitial1764720000000,
   GestionComptes1764900000000,
   SuperAdministrateurUnique1765100000000,
+  EchecSecondFacteur1767200000000,
 ];
 
 /** Options TypeORM : schéma piloté par les migrations, jamais par synchronize. */

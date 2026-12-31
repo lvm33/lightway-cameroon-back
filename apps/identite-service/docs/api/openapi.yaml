@@ -233,7 +233,8 @@ paths:
           POST /login/second-factor.
 
         Après 5 échecs en 15 minutes pour un même identifiant ou une même adresse IP,
-        les tentatives sont refusées avec 429.
+        les tentatives sont refusées avec 429. Un administrateur reçoit au plus 5 codes de
+        second facteur par heure (429 ensuite) ; une connexion réussie remet ce compte à zéro.
       security: []
       requestBody:
         required: true
@@ -321,6 +322,8 @@ paths:
         - Compte Google déjà lié : connexion.
         - E-mail correspondant à un compte existant : liaison du compte Google, puis connexion.
         - Sinon : création d'un compte ACTIF (réponse 201).
+        - Administrateur : aucun jeton n'est renvoyé. Un code de second facteur est envoyé par
+          e-mail et la connexion se termine avec POST /login/second-factor.
 
         Aucun compte n'est créé ni lié si Google n'a pas vérifié l'adresse e-mail.
       security: []
@@ -330,7 +333,16 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/GoogleDto' }
       responses:
-        '200': { $ref: '#/components/responses/Jetons' }
+        '200':
+          description: Connexion réussie, ou second facteur requis pour un administrateur.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/CookieRefresh' }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/JetonsDto'
+                  - $ref: '#/components/schemas/SecondFacteurRequisDto'
         '201':
           description: Compte créé avec Google, utilisateur connecté.
           headers:
@@ -345,7 +357,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Probleme' }
         '403':
-          description: Compte suspendu (COMPTE_SUSPENDU).
+          description: Compte suspendu (COMPTE_SUSPENDU), ou administrateur invité pas encore activé (COMPTE_NON_VERIFIE).
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Probleme' }

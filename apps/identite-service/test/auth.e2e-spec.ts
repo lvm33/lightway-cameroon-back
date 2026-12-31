@@ -345,6 +345,28 @@ describe('Identité — routes /api/v1/auth (e2e)', () => {
     expect(res.body.utilisateur.role).toBe('ADMINISTRATEUR');
   });
 
+  it('Google exige aussi le second facteur d’un administrateur : ni jeton ni cookie', async () => {
+    const { body } = await inscrireEtVerifier();
+    const u = (await utilisateurs.trouverParId(body.utilisateur.id))!;
+    await utilisateurs.enregistrer(
+      Object.assign(u, { role: 'ADMINISTRATEUR' }),
+    );
+    google.jetons.set('admin', {
+      id: 'g2',
+      email: EMAIL,
+      emailVerifie: true,
+      prenom: 'Aïcha',
+      nom: 'Ndong',
+    });
+    await http()
+      .post('/api/v1/auth/google')
+      .set('Origin', WEB)
+      .send({ idToken: 'admin', appareil: 'x' })
+      .expect(200)
+      .expect({ secondFacteurRequis: true, canal: 'EMAIL' })
+      .expect((r) => expect(r.headers['set-cookie']).toBeUndefined());
+  });
+
   it('gardes globales : 401 sans jeton, 403 sans le rôle, 200 sinon', async () => {
     await http()
       .get('/api/v1/test/moi')

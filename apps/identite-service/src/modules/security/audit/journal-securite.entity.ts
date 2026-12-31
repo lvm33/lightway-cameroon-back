@@ -20,11 +20,13 @@ export const EVENEMENTS_SECURITE = [
   'COMPTE_SUSPENDU',
   'COMPTE_REACTIVE',
   'COMPTE_SUPPRIME',
+  'SECOND_FACTEUR_ECHEC',
 ] as const;
 
 /** Événements ajoutés par la migration GestionComptes1764900000000. */
 export const EVENEMENTS_GESTION_COMPTES = EVENEMENTS_SECURITE.slice(
   EVENEMENTS_SECURITE.indexOf('COMPTE_ADMIN_CREE'),
+  EVENEMENTS_SECURITE.indexOf('SECOND_FACTEUR_ECHEC'),
 );
 export type EvenementSecurite = (typeof EVENEMENTS_SECURITE)[number];
 

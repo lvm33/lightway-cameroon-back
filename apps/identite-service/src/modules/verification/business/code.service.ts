@@ -87,15 +87,21 @@ export class CodeService {
       throw new ErreurMetier('CODE_EXPIRE');
     }
 
-    const attendu = Buffer.from(enregistrement.hash, 'hex');
-    if (!timingSafeEqual(attendu, empreinteCode(code))) {
-      const essais = await this.redis.client.hincrby(cle, 'essais', 1);
-      if (essais >= ESSAIS_MAX) await this.redis.client.del(cle);
-      throw new ErreurMetier('CODE_INVALIDE');
-    }
+    // L'essai est compté avant la comparaison : des requêtes simultanées ne dépassent pas le
+    // plafond. La clé épuisée est gardée, sinon le compteur repartirait de zéro.
+    const [[, essais]] = (await this.redis.client
+      .multi()
+      .hincrby(cle, 'essais', 1)
+      .expire(cle, CONSERVATION_S)
+      .exec()) as [[Error | null, number], unknown];
+    if (essais > ESSAIS_MAX) throw new ErreurMetier('CODE_INVALIDE');
 
-    // Usage unique, y compris face à deux requêtes simultanées : seule la première supprime la clé.
-    const supprime = await this.redis.client.del(cle);
-    if (supprime !== 1) throw new ErreurMetier('CODE_INVALIDE');
+    const attendu = Buffer.from(enregistrement.hash, 'hex');
+    if (!timingSafeEqual(attendu, empreinteCode(code)))
+      throw new ErreurMetier('CODE_INVALIDE');
+
+    // Usage unique, y compris face à deux requêtes simultanées : seule la première retire l'empreinte.
+    const retire = await this.redis.client.hdel(cle, 'hash');
+    if (retire !== 1) throw new ErreurMetier('CODE_INVALIDE');
   }
 }

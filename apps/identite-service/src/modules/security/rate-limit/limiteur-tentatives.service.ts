@@ -54,6 +54,11 @@ export class LimiteurTentatives {
       await this.redis.client.del(...cles.map((c) => PREFIXE_ECHECS + c));
   }
 
+  /** Rend son quota entier à la clé. */
+  async retablirQuota(cle: string): Promise<void> {
+    await this.redis.client.del(PREFIXE_QUOTA + cle);
+  }
+
   /**
    * Consomme une unité du quota `limite` par fenêtre de `fenetreS` secondes ; lève
    * TROP_DE_TENTATIVES une fois le quota épuisé.

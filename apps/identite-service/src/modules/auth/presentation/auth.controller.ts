@@ -118,8 +118,12 @@ export class AuthController {
     @Body() dto: GoogleDto,
     @Req() req: RequeteLightway,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<JetonsDto> {
+  ): Promise<JetonsDto | { secondFacteurRequis: true; canal: 'EMAIL' }> {
     const resultat = await this.auth.connecterAvecGoogle(dto, adresseIp(req));
+    if (resultat.type === 'second-facteur') {
+      res.status(200);
+      return { secondFacteurRequis: true, canal: resultat.canal };
+    }
     res.status(resultat.cree ? 201 : 200);
     return this.repondre(req, res, resultat);
   }

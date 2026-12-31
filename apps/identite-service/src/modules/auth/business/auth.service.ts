@@ -34,17 +34,27 @@ export const QUOTA_INSCRIPTION = { limite: 10, fenetreS: 3600 };
 export const QUOTA_OUBLI = { limite: 3, fenetreS: 3600 };
 /** Renvois de code par heure et par identifiant. */
 export const QUOTA_RENVOI = { limite: 5, fenetreS: 3600 };
+/**
+ * Codes de second facteur par heure et par administrateur (A3). Avec 5 essais par code, borne
+ * les tentatives de qui connaît le mot de passe ; une connexion réussie rend le quota entier.
+ */
+export const QUOTA_SECOND_FACTEUR = { limite: 5, fenetreS: 3600 };
 
 export interface Connecte {
   jetons: JetonsEmis;
   utilisateur: Utilisateur;
 }
 
-export type ResultatConnexion =
-  | ({ type: 'connecte' } & Connecte)
-  | { type: 'second-facteur'; canal: 'EMAIL' };
+export interface SecondFacteurRequis {
+  type: 'second-facteur';
+  canal: 'EMAIL';
+}
 
-export type ResultatGoogle = Connecte & { cree: boolean };
+export type ResultatConnexion =
+  ({ type: 'connecte' } & Connecte) | SecondFacteurRequis;
+
+export type ResultatGoogle =
+  ({ type: 'connecte'; cree: boolean } & Connecte) | SecondFacteurRequis;
 
 /** Cas d'utilisation de l'authentification (algorithmes A1 à A7 du cahier de conception). */
 @Injectable()
@@ -122,7 +132,11 @@ export class AuthService {
     const identifiant = normaliserIdentifiant(donnees.identifiant);
     const utilisateur =
       await this.utilisateurs.trouverParIdentifiant(identifiant);
-    if (utilisateur?.statut !== 'EN_ATTENTE')
+    // Un administrateur invité s'active avec son lien, jamais avec un code.
+    if (
+      utilisateur?.statut !== 'EN_ATTENTE' ||
+      utilisateur.role !== 'CONDUCTEUR'
+    )
       throw new ErreurMetier('CODE_INVALIDE');
     await this.codes.verifierCode(utilisateur.id, 'VERIFICATION', donnees.code);
 
@@ -151,7 +165,11 @@ export class AuthService {
     );
     const utilisateur =
       await this.utilisateurs.trouverParIdentifiant(identifiant);
-    if (utilisateur?.statut !== 'EN_ATTENTE') return;
+    if (
+      utilisateur?.statut !== 'EN_ATTENTE' ||
+      utilisateur.role !== 'CONDUCTEUR'
+    )
+      return;
     await this.codes.creerCode(
       this.destinataire(utilisateur, identifiant),
       'VERIFICATION',
@@ -199,29 +217,8 @@ export class AuthService {
     await this.limiteur.effacer([cleIdentifiant]);
     this.verifierStatut(utilisateur);
 
-    if (utilisateur.role !== 'CONDUCTEUR') {
-      if (!utilisateur.email) {
-        this.logger.error(
-          `Administrateur ${utilisateur.id} sans adresse e-mail.`,
-        );
-        throw new ErreurMetier('ERREUR_INTERNE');
-      }
-      await this.codes.creerCode(
-        {
-          utilisateurId: utilisateur.id,
-          adresse: utilisateur.email,
-          canal: 'EMAIL',
-          langue: utilisateur.langue,
-        },
-        'SECOND_FACTEUR',
-      );
-      await this.journal.consigner('SECOND_FACTEUR_ENVOYE', {
-        utilisateurId: utilisateur.id,
-        identifiant,
-        ip,
-      });
-      return { type: 'second-facteur', canal: 'EMAIL' };
-    }
+    if (utilisateur.role !== 'CONDUCTEUR')
+      return this.demanderSecondFacteur(utilisateur, ip);
 
     const connecte = await this.connecterUtilisateur(
       utilisateur,
@@ -245,12 +242,24 @@ export class AuthService {
       await this.utilisateurs.trouverParIdentifiant(identifiant);
     if (!utilisateur || utilisateur.role === 'CONDUCTEUR')
       throw new ErreurMetier('CODE_INVALIDE');
-    await this.codes.verifierCode(
-      utilisateur.id,
-      'SECOND_FACTEUR',
-      donnees.code,
-    );
+    try {
+      await this.codes.verifierCode(
+        utilisateur.id,
+        'SECOND_FACTEUR',
+        donnees.code,
+      );
+    } catch (erreur) {
+      if (erreur instanceof ErreurMetier)
+        await this.journal.consigner('SECOND_FACTEUR_ECHEC', {
+          utilisateurId: utilisateur.id,
+          identifiant,
+          ip,
+          details: { motif: erreur.code },
+        });
+      throw erreur;
+    }
     this.verifierStatut(utilisateur);
+    await this.limiteur.retablirQuota(`second-facteur:${utilisateur.id}`);
 
     const connecte = await this.connecterUtilisateur(
       utilisateur,
@@ -265,7 +274,7 @@ export class AuthService {
     return connecte;
   }
 
-  /** A4 — Connexion ou inscription avec Google. */
+  /** A4 — Connexion ou inscription avec Google ; un administrateur doit encore le second facteur. */
   async connecterAvecGoogle(
     donnees: { idToken: string; appareil: string; langue?: Langue },
     ip: string,
@@ -275,6 +284,8 @@ export class AuthService {
     const lie = await this.comptesLies.trouver('GOOGLE', profil.id);
     if (lie?.utilisateur) {
       this.verifierStatut(lie.utilisateur);
+      if (lie.utilisateur.role !== 'CONDUCTEUR')
+        return this.demanderSecondFacteur(lie.utilisateur, ip);
       const connecte = await this.connecterUtilisateur(
         lie.utilisateur,
         donnees.appareil,
@@ -283,7 +294,7 @@ export class AuthService {
         utilisateurId: lie.utilisateur.id,
         ip,
       });
-      return { ...connecte, cree: false };
+      return { type: 'connecte', ...connecte, cree: false };
     }
 
     // Aucun compte n'est créé ni lié sans adresse vérifiée par Google.
@@ -296,6 +307,8 @@ export class AuthService {
     if (existant) {
       if (existant.statut === 'SUSPENDU' || existant.statut === 'SUPPRIME')
         throw new ErreurMetier('COMPTE_SUSPENDU');
+      // Un administrateur invité s'active avec son lien ; Google ne le remplace pas.
+      if (existant.role !== 'CONDUCTEUR') this.verifierStatut(existant);
       const etaitEnAttente = existant.statut === 'EN_ATTENTE';
       if (!existant.emailVerifie) {
         // Protection contre le pré-piratage : un tiers a pu créer ce compte avec l'adresse de
@@ -318,11 +331,13 @@ export class AuthService {
         identifiant: profil.email,
         ip,
       });
+      if (enregistre.role !== 'CONDUCTEUR')
+        return this.demanderSecondFacteur(enregistre, ip);
       const connecte = await this.connecterUtilisateur(
         enregistre,
         donnees.appareil,
       );
-      return { ...connecte, cree: false };
+      return { type: 'connecte', ...connecte, cree: false };
     }
 
     const local = profil.email.split('@')[0];
@@ -350,7 +365,7 @@ export class AuthService {
       details: { fournisseur: 'GOOGLE' },
     });
     const connecte = await this.connecterUtilisateur(cree, donnees.appareil);
-    return { ...connecte, cree: true };
+    return { type: 'connecte', ...connecte, cree: true };
   }
 
   /** A5 — Rotation du jeton de rafraîchissement ; une réutilisation révoque la famille. */
@@ -453,6 +468,35 @@ export class AuthService {
       identifiant,
       ip,
     });
+  }
+
+  /** Envoie le code de second facteur ; aucune session n'est ouverte à ce stade. */
+  private async demanderSecondFacteur(
+    utilisateur: Utilisateur,
+    ip: string,
+  ): Promise<SecondFacteurRequis> {
+    const { email } = utilisateur;
+    if (!email) {
+      this.logger.error(
+        `Administrateur ${utilisateur.id} sans adresse e-mail.`,
+      );
+      throw new ErreurMetier('ERREUR_INTERNE');
+    }
+    await this.limiteur.consommerQuota(
+      `second-facteur:${utilisateur.id}`,
+      QUOTA_SECOND_FACTEUR.limite,
+      QUOTA_SECOND_FACTEUR.fenetreS,
+    );
+    await this.codes.creerCode(
+      this.destinataire(utilisateur, email),
+      'SECOND_FACTEUR',
+    );
+    await this.journal.consigner('SECOND_FACTEUR_ENVOYE', {
+      utilisateurId: utilisateur.id,
+      identifiant: email,
+      ip,
+    });
+    return { type: 'second-facteur', canal: 'EMAIL' };
   }
 
   private verifierStatut(utilisateur: Utilisateur): void {

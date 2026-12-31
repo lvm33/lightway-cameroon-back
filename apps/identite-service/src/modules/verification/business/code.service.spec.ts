@@ -68,6 +68,29 @@ describe('CodeService', () => {
     );
   });
 
+  it('ne dépasse pas le plafond avec des essais simultanés', async () => {
+    await service.creerCode(DEST, 'VERIFICATION');
+    const code = ctx.notifications.dernierCode(DEST.adresse, 'VERIFICATION');
+    const faux = code === '000000' ? '111111' : '000000';
+    const essais = await Promise.allSettled(
+      [...Array<string>(ESSAIS_MAX).fill(faux), code].map((c) =>
+        service.verifierCode('u1', 'VERIFICATION', c),
+      ),
+    );
+    expect(essais.every((e) => e.status === 'rejected')).toBe(true);
+  });
+
+  it('n’accepte qu’une fois le bon code présenté simultanément', async () => {
+    await service.creerCode(DEST, 'VERIFICATION');
+    const code = ctx.notifications.dernierCode(DEST.adresse, 'VERIFICATION');
+    const essais = await Promise.allSettled(
+      Array.from({ length: 4 }, () =>
+        service.verifierCode('u1', 'VERIFICATION', code),
+      ),
+    );
+    expect(essais.filter((e) => e.status === 'fulfilled')).toHaveLength(1);
+  });
+
   it('répond CODE_EXPIRE (410) après 10 minutes', async () => {
     await service.creerCode(DEST, 'VERIFICATION');
     const code = ctx.notifications.dernierCode(DEST.adresse, 'VERIFICATION');

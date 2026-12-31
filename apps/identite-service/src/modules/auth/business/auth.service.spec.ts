@@ -1,5 +1,6 @@
 import { creerContexte } from '../../../../test/doubles/contexte';
 import { SEUIL_ECHECS } from '../../security/rate-limit/limiteur-tentatives.service';
+import { QUOTA_SECOND_FACTEUR } from './auth.service';
 import { FLUX_UTILISATEURS } from '../../../core/events/event-publisher';
 
 const IP = '203.0.113.7';
@@ -21,6 +22,16 @@ async function compteActif(ctx: Ctx) {
   return ctx.auth.verifierCompte(
     { identifiant: EMAIL, code, appareil: 'Pixel 7' },
     IP,
+  );
+}
+
+async function administrateur(
+  ctx: Ctx,
+  statut: 'ACTIF' | 'EN_ATTENTE' = 'ACTIF',
+) {
+  const { utilisateur } = await compteActif(ctx);
+  return ctx.utilisateurs.enregistrer(
+    Object.assign(utilisateur, { role: 'ADMINISTRATEUR', statut }),
   );
 }
 
@@ -256,6 +267,63 @@ describe('AuthService', () => {
     });
   });
 
+  describe('A3 — second facteur, protections', () => {
+    const connecter = (ctx: Ctx) =>
+      ctx.auth.connecter(
+        { identifiant: EMAIL, motDePasse: MDP, appareil: 'x' },
+        IP,
+      );
+    const valider = (ctx: Ctx, code: string) =>
+      ctx.auth.validerSecondFacteur(
+        { identifiant: EMAIL, code, appareil: 'x' },
+        IP,
+      );
+
+    it('limite à 5 codes par heure et par administrateur', async () => {
+      await administrateur(ctx);
+      for (let i = 0; i < QUOTA_SECOND_FACTEUR.limite; i++)
+        await connecter(ctx);
+      await expect(connecter(ctx)).rejects.toMatchObject({
+        code: 'TROP_DE_TENTATIVES',
+        status: 429,
+      });
+      // Le dernier code envoyé reste utilisable, et la connexion rend le quota.
+      await valider(
+        ctx,
+        ctx.notifications.dernierCode(EMAIL, 'SECOND_FACTEUR'),
+      );
+      await expect(connecter(ctx)).resolves.toMatchObject({
+        type: 'second-facteur',
+      });
+    });
+
+    it('journalise un code refusé, sans écrire le code', async () => {
+      await administrateur(ctx);
+      await connecter(ctx);
+      const bon = ctx.notifications.dernierCode(EMAIL, 'SECOND_FACTEUR');
+      const faux = bon === '000000' ? '111111' : '000000';
+      await expect(valider(ctx, faux)).rejects.toMatchObject({
+        code: 'CODE_INVALIDE',
+      });
+      const entree = ctx.journalRepo.entrees.at(-1);
+      expect(entree).toMatchObject({ evenement: 'SECOND_FACTEUR_ECHEC' });
+      expect(JSON.stringify(entree)).not.toContain(faux);
+    });
+
+    it('un administrateur invité ne peut pas s’activer avec un code de vérification', async () => {
+      await administrateur(ctx, 'EN_ATTENTE');
+      const envois = ctx.notifications.envois.length;
+      await ctx.auth.renvoyerCode(EMAIL);
+      expect(ctx.notifications.envois).toHaveLength(envois);
+      await expect(
+        ctx.auth.verifierCompte(
+          { identifiant: EMAIL, code: '123456', appareil: 'x' },
+          IP,
+        ),
+      ).rejects.toMatchObject({ code: 'CODE_INVALIDE' });
+    });
+  });
+
   describe('A4 — Google', () => {
     const profil = {
       id: 'google-sub-1',
@@ -265,37 +333,44 @@ describe('AuthService', () => {
       nom: 'Ndong',
     };
 
+    /** Connexion Google d'un conducteur : la session est ouverte. */
+    async function session(donnees: {
+      idToken: string;
+      appareil: string;
+      langue?: 'fr' | 'en';
+    }) {
+      const r = await ctx.auth.connecterAvecGoogle(donnees, IP);
+      if (r.type !== 'connecte') throw new Error('second facteur inattendu');
+      return r;
+    }
+
     it('crée un compte ACTIF sans mot de passe, puis reconnecte le compte lié', async () => {
       ctx.google.jetons.set('jeton-1', profil);
-      const premier = await ctx.auth.connecterAvecGoogle(
-        { idToken: 'jeton-1', appareil: 'x' },
-        IP,
-      );
+      const premier = await session({ idToken: 'jeton-1', appareil: 'x' });
       expect(premier.cree).toBe(true);
       expect(premier.utilisateur).toMatchObject({
         statut: 'ACTIF',
         emailVerifie: true,
         motDePasseHash: null,
       });
-      const second = await ctx.auth.connecterAvecGoogle(
-        { idToken: 'jeton-1', appareil: 'x' },
-        IP,
-      );
+      const second = await session({ idToken: 'jeton-1', appareil: 'x' });
       expect(second.cree).toBe(false);
       expect(second.utilisateur.id).toBe(premier.utilisateur.id);
     });
 
     it('crée le compte dans la langue demandée sans changer celle d’un compte existant', async () => {
       ctx.google.jetons.set('jeton-en', profil);
-      const cree = await ctx.auth.connecterAvecGoogle(
-        { idToken: 'jeton-en', appareil: 'x', langue: 'en' },
-        IP,
-      );
+      const cree = await session({
+        idToken: 'jeton-en',
+        appareil: 'x',
+        langue: 'en',
+      });
       expect(cree.utilisateur.langue).toBe('en');
-      const reconnecte = await ctx.auth.connecterAvecGoogle(
-        { idToken: 'jeton-en', appareil: 'x', langue: 'fr' },
-        IP,
-      );
+      const reconnecte = await session({
+        idToken: 'jeton-en',
+        appareil: 'x',
+        langue: 'fr',
+      });
       expect(reconnecte.utilisateur.langue).toBe('en');
     });
 
@@ -316,10 +391,7 @@ describe('AuthService', () => {
     it('lie un compte existant non vérifié et supprime son mot de passe (pré-piratage)', async () => {
       await ctx.auth.inscrire(INSCRIPTION, IP);
       ctx.google.jetons.set('jeton-3', profil);
-      const r = await ctx.auth.connecterAvecGoogle(
-        { idToken: 'jeton-3', appareil: 'x' },
-        IP,
-      );
+      const r = await session({ idToken: 'jeton-3', appareil: 'x' });
       expect(r.cree).toBe(false);
       expect(r.utilisateur).toMatchObject({
         statut: 'ACTIF',
@@ -355,6 +427,41 @@ describe('AuthService', () => {
       ).rejects.toMatchObject({
         code: 'COMPTE_SUSPENDU',
       });
+    });
+
+    it('exige le second facteur d’un administrateur, compte Google déjà lié ou non', async () => {
+      await administrateur(ctx);
+      ctx.google.jetons.set('jeton-admin', profil);
+      for (const _ of ['liaison', 'compte lié']) {
+        const r = await ctx.auth.connecterAvecGoogle(
+          { idToken: 'jeton-admin', appareil: 'x' },
+          IP,
+        );
+        expect(r).toEqual({ type: 'second-facteur', canal: 'EMAIL' });
+        const code = ctx.notifications.dernierCode(EMAIL, 'SECOND_FACTEUR');
+        await expect(
+          ctx.auth.validerSecondFacteur(
+            { identifiant: EMAIL, code, appareil: 'x' },
+            IP,
+          ),
+        ).resolves.toHaveProperty('jetons');
+      }
+      expect(ctx.comptesLies.lignes).toHaveLength(1);
+    });
+
+    it('n’active pas un administrateur invité, qui doit suivre son lien', async () => {
+      const { id } = await administrateur(ctx, 'EN_ATTENTE');
+      ctx.google.jetons.set('jeton-invite', profil);
+      await expect(
+        ctx.auth.connecterAvecGoogle(
+          { idToken: 'jeton-invite', appareil: 'x' },
+          IP,
+        ),
+      ).rejects.toMatchObject({ code: 'COMPTE_NON_VERIFIE', status: 403 });
+      expect(ctx.comptesLies.lignes).toHaveLength(0);
+      expect((await ctx.utilisateurs.trouverParId(id))?.statut).toBe(
+        'EN_ATTENTE',
+      );
     });
   });
 
