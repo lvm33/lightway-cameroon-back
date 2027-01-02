@@ -1,4 +1,17 @@
 services:
+  conduite-service:
+    build:
+      context: .
+      dockerfile: apps/conduite-service/docker-file.yml
+    environment:
+      PORT: 3002
+      GEOCODING_BASE_URL: ${GEOCODING_BASE_URL:-https://photon.komoot.io}
+      GEOCODING_USER_AGENT: ${GEOCODING_USER_AGENT:-LightWayCameroon/1.0}
+      ROUTING_BASE_URL: ${ROUTING_BASE_URL:-https://router.project-osrm.org}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    ports:
+      - '${CONDUITE_PORT:-3002}:3002'
+
   identite-service:
     build:
       context: .

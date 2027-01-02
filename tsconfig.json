@@ -41,6 +41,9 @@
       "path": "./apps/identite-service/tsconfig.app.json"
     },
     {
+      "path": "./apps/conduite-service/tsconfig.app.json"
+    },
+    {
       "path": "./tsconfig.spec.json"
     }
   ]

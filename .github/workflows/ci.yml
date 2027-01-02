@@ -19,6 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - run: npm run build:conduite
       - run: npm test -- --runInBand
       - run: npm run test:e2e -- --runInBand
       - run: npm run test:identite:integration

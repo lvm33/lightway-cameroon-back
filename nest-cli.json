@@ -46,6 +46,15 @@
         "tsConfigPath": "apps/identite-service/tsconfig.app.json"
       }
     },
+    "conduite-service": {
+      "type": "application",
+      "root": "apps/conduite-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/conduite-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/conduite-service/tsconfig.app.json"
+      }
+    },
     "lightway-cameroon-back": {
       "type": "application",
       "root": "apps/lightway-cameroon-back",

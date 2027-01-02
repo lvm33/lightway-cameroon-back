@@ -1,0 +1,97 @@
+openapi: 3.1.0
+info:
+  title: LightWay Conduite API
+  version: 1.1.0
+  description: Recherche de lieux camerounais et calcul d’itinéraires à partir des lieux choisis, sans lecture de la position de l’appareil.
+servers:
+  - url: http://localhost:3002
+paths:
+  /api/v1/lieux/recherche:
+    get:
+      operationId: rechercherLieux
+      summary: Rechercher des lieux au Cameroun
+      parameters:
+        - { in: query, name: q, required: true, schema: { type: string, minLength: 3, maxLength: 120 } }
+        - { in: query, name: lat, required: false, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { in: query, name: lon, required: false, schema: { type: number, minimum: -180, maximum: 180 } }
+      responses:
+        '200':
+          description: Lieux trouvés, classés par distance si un point de départ est fourni.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Lieu' } }
+        '400': { description: Requête invalide. }
+        '502': { description: Fournisseur de recherche indisponible ou en erreur. }
+        '503': { description: Recherche temporairement indisponible. }
+  /api/v1/lieux/proches:
+    get:
+      operationId: rechercherLieuxProches
+      summary: Trouver les lieux proches par catégorie
+      parameters:
+        - { in: query, name: categorie, required: true, schema: { type: string, enum: [fuel, hotel, hospital, emergency, toll, rest_area] } }
+        - { in: query, name: lat, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { in: query, name: lon, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+      responses:
+        '200':
+          description: Lieux de la catégorie triés par distance au point fourni.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Lieu' } }
+        '400': { description: Catégorie ou coordonnées invalides. }
+        '502': { description: Fournisseur de recherche indisponible ou en erreur. }
+        '503': { description: Recherche temporairement indisponible. }
+  /api/v1/itineraires:
+    get:
+      operationId: calculerItineraire
+      summary: Calculer jusqu’à deux variantes d’itinéraire entre deux lieux choisis
+      parameters:
+        - { in: query, name: departLat, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { in: query, name: departLon, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { in: query, name: arriveeLat, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { in: query, name: arriveeLon, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+      responses:
+        '200':
+          description: Une variante principale et au plus deux variantes alternatives.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    maxItems: 3
+                    items: { $ref: '#/components/schemas/Itineraire' }
+        '400': { description: Coordonnées invalides. }
+        '502': { description: Aucun itinéraire trouvé ou fournisseur en erreur. }
+        '503': { description: Calcul temporairement indisponible. }
+components:
+  schemas:
+    Lieu:
+      type: object
+      required: [id, name, address, latitude, longitude]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        address: { type: string }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        distanceMeters: { type: number, minimum: 0 }
+        category: { type: string, enum: [fuel, hotel, hospital, emergency, toll, rest_area] }
+    Itineraire:
+      type: object
+      required: [id, distanceMeters, durationSeconds, steps]
+      properties:
+        id: { type: string }
+        distanceMeters: { type: number, minimum: 0 }
+        durationSeconds: { type: number, minimum: 0 }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [instruction, roadName, distanceMeters, durationSeconds]
+            properties:
+              instruction: { type: string }
+              roadName: { type: string }
+              distanceMeters: { type: number, minimum: 0 }
+              durationSeconds: { type: number, minimum: 0 }

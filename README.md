@@ -48,6 +48,21 @@ The same environment variables can be used to run the service outside Docker.
 The identity schema is managed by versioned TypeORM migrations, which run at service
 startup. Schema synchronization is disabled; add schema changes as new migrations.
 
+## Conduite service
+
+The mobile app can search for a place and calculate a route from manually selected
+coordinates without requesting the device's current location. The API is documented in
+`apps/conduite-service/docs/api/openapi.yaml` and runs on port `3002` with Docker Compose.
+For local development without Docker, run `npm run build:conduite` and then
+`node dist/apps/conduite-service/main.js`.
+
+`GEOCODING_BASE_URL` and `ROUTING_BASE_URL` select the geocoding and routing providers.
+The defaults are the public Photon and OSRM demo endpoints for low-volume development.
+Configure self-hosted or contracted providers for production: the Photon public instance
+can throttle heavy use and gives no availability guarantee, and the OSRM demo server has
+no uptime guarantee. The service serializes geocoding requests per instance; provider URLs
+can be changed without a mobile release.
+
 Persistence adapters are registered in Nest using these domain ports:
 
 | Injection token            | TypeORM implementation          | Domain interface         |
